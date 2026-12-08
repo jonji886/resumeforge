@@ -1,0 +1,8 @@
+{
+  "name": "否定信息遗漏",
+  "resume_text": "未独立开发生产系统，只参与测试。",
+  "extracted_content": "参与测试",
+  "expect_missing": ["未", "独立"],
+  "expect_passed": false,
+  "note": "没有生产经验这类否定条件不得被丢弃"
+}

@@ -1,0 +1,8 @@
+{
+  "name": "工作范围遗漏",
+  "resume_text": "覆盖全流程交付，部分模块由团队协作。",
+  "extracted_content": "参与交付",
+  "expect_missing": ["全流程", "部分模块"],
+  "expect_passed": false,
+  "note": "全流程与部分模块的范围限定不得丢失"
+}

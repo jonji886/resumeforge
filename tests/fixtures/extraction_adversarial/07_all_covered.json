@@ -1,0 +1,8 @@
+{
+  "name": "完整保留",
+  "resume_text": "负责20+家客户支持，参与ERP/MES系统集成。",
+  "extracted_content": "负责20+家客户支持，参与ERP/MES系统集成",
+  "expect_missing": [],
+  "expect_passed": true,
+  "note": "数字与限定词全部保留"
+}

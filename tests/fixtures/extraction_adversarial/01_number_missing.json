@@ -1,0 +1,8 @@
+{
+  "name": "数字遗漏",
+  "resume_text": "独立负责20+家客户的技术支持。",
+  "extracted_content": "负责客户技术支持",
+  "expect_missing": ["20+家", "独立"],
+  "expect_passed": false,
+  "note": "数字与职责限定词同时丢失"
+}

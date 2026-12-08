@@ -1,0 +1,30 @@
+{
+  "properties": {
+    "claim_id": {
+      "type": "string"
+    },
+    "verdict": {
+      "enum": [
+        "SUPPORTED",
+        "PARTIALLY_SUPPORTED",
+        "UNSUPPORTED",
+        "CONTRADICTED"
+      ],
+      "type": "string"
+    },
+    "evidence": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "claim_id",
+    "verdict",
+    "evidence",
+    "reason"
+  ],
+  "additionalProperties": false,
+  "type": "object"
+}

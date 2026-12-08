@@ -1,0 +1,8 @@
+{
+  "name": "对象关系颠倒的已知局限",
+  "resume_text": "独立负责客户技术支持，参与项目交付。",
+  "extracted_content": "独立负责项目交付，参与客户技术支持",
+  "expect_missing": [],
+  "expect_passed": true,
+  "note": "关键词都在但对象配对关系变了；确定性层检不出，必须保留并上报为 uncertain，不能当作语义完整性证明"
+}

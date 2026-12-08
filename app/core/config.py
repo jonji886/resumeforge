@@ -1,0 +1,134 @@
+"""配置读取：环境变量优于 .env 文件，模型名称与地址禁止硬编码在业务代码里。"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import urlparse
+
+from pydantic import Field, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# 项目根目录：app/core/config.py → 上溯两级。
+# 用于把相对 data_dir / db_path 钉死到仓库内，杜绝"在别的 cwd 运行 CLI
+# 静默新建空库"的企业级事故（数据看似丢失，实为写错位置）。
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="RESUMEFORGE_",
+        env_file=PROJECT_ROOT / ".env",  # .env 锚定项目根，不随 cwd 漂移
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    data_dir: Path = Field(default=Path("data"))
+    db_path: Path | None = None
+
+    llm_base_url: str = "https://api.openai.com/v1"
+    llm_api_key: str = ""
+    llm_model: str = "gpt-4o-mini"
+    llm_timeout: int = 60
+    llm_max_retries: int = 2
+    # 主模型禁用思考模式（DeepSeek-V3.x / 兼容端点的 thinking 参数）。
+    # 实测：提取任务开思考时单段 11k–15k 输出 token 里 ~90% 是 reasoning，
+    # 墙钟 44s；禁用后同段秒级。事实提取是机械摘录，不需要推理——
+    # "能确定性做的不靠模型"同样适用于思考预算。
+    # 裁判（reviewer）不受此开关影响：审计是判断任务，保留推理能力。
+    llm_disable_thinking: bool = True
+    llm_temperature: float = 0.2
+    # 结构化输出协议。默认 OpenAI strict json_schema；DeepSeek 官方 Chat API
+    # 的 response_format.type 只接受 text / json_object，必须用 json_object 模式：
+    # schema 注入 prompt + 本地 Pydantic 校验（校验层本来就有，不降低安全性）。
+    # 官方依据（2026-12-08 现查）：api-docs.deepseek.com/api/create-chat-completion/
+    llm_response_format: str = "json_schema"
+
+    @model_validator(mode="after")
+    def _validate_response_format(self) -> "Settings":
+        if self.llm_response_format not in {"json_schema", "json_object"}:
+            raise ValueError(
+                "RESUMEFORGE_LLM_RESPONSE_FORMAT 只能是 json_schema 或 json_object"
+            )
+        return self
+
+    # 裁判模型（审计侧）：留空表示不启用，此时角色 reviewer 会显式报错而不是
+    # 悄悄复用主模型——同模型审计无法消除共同偏差，沉默降级等于假审计（C10）。
+    reviewer_llm_base_url: str | None = None
+    reviewer_llm_api_key: str | None = None
+    reviewer_llm_model: str | None = None
+    # 实测部分裁判端点（如 token-plan 网关）大 prompt 需数分钟，
+    # 与生成侧分开设超时，避免生成用长超时、审计干等。
+    reviewer_llm_timeout: int | None = None
+
+    # F9.3 调用预算：单进程（≈单次 CLI 命令）LLM 调用上限，0 表示不限。
+    # 达上限抛 BUDGET_EXCEEDED——预算耗尽绝不等于通过（C7）。
+    # 默认 24：提取改为分段并行后，一次 analyze-resume 最多 ~8 段调用，
+    # 加上生成阶段 3 轮修复（每轮 ≤3 次），12 会触顶。
+    max_llm_calls: int = 24
+
+    local_only: bool = False
+
+    @model_validator(mode="after")
+    def _anchor_relative_paths(self) -> "Settings":
+        if not self.data_dir.is_absolute():
+            self.data_dir = PROJECT_ROOT / self.data_dir
+        if self.db_path is not None and not self.db_path.is_absolute():
+            self.db_path = PROJECT_ROOT / self.db_path
+        return self
+
+    @property
+    def reviewer_configured(self) -> bool:
+        return bool(self.reviewer_llm_base_url and self.reviewer_llm_api_key and self.reviewer_llm_model)
+
+    def endpoint(self, role: str = "main") -> tuple[str, str, str]:
+        """返回 (base_url, api_key, model)。role 只有 main / reviewer 两种。"""
+        if role == "main":
+            return self.llm_base_url, self.llm_api_key, self.llm_model
+        if role == "reviewer":
+            if not self.reviewer_configured:
+                raise ValueError(
+                    "裁判模型未配置：需要同时提供 RESUMEFORGE_REVIEWER_LLM_BASE_URL / "
+                    "RESUMEFORGE_REVIEWER_LLM_API_KEY / RESUMEFORGE_REVIEWER_LLM_MODEL"
+                )
+            return (
+                self.reviewer_llm_base_url or "",
+                self.reviewer_llm_api_key or "",
+                self.reviewer_llm_model or "",
+            )
+        raise ValueError(f"未知的模型角色: {role}")
+
+    @property
+    def resolved_db_path(self) -> Path:
+        return self.db_path or self.data_dir / "database" / "resumeforge.db"
+
+    @property
+    def trace_path(self) -> Path:
+        return self.data_dir / "traces" / "llm_trace.jsonl"
+
+    def ensure_dirs(self) -> None:
+        for path in (
+            self.resolved_db_path.parent,
+            self.trace_path.parent,
+            self.data_dir / "sources",
+            self.data_dir / "exports",
+            self.data_dir / "reports",
+        ):
+            path.mkdir(parents=True, exist_ok=True)
+
+    def assert_model_allowed(self, base_url: str | None = None) -> None:
+        """本地模式只接受本机模型端点，避免"数据存本地但推理在云端"的误导（PRD 7.9.5）。"""
+        if not self.local_only:
+            return
+        target = base_url or self.llm_base_url
+        host = (urlparse(target).hostname or "").lower()
+        if host not in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
+            raise ValueError(
+                "local_only=true 时 llm_base_url 必须指向本机模型端点，"
+                "否则材料会被发往云端推理"
+            )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,80 @@
+{
+  "properties": {
+    "claim_id": {
+      "type": "string"
+    },
+    "bullet_id": {
+      "type": "string"
+    },
+    "subject": {
+      "type": "string"
+    },
+    "action": {
+      "type": "string"
+    },
+    "object": {
+      "type": "string"
+    },
+    "scope": {
+      "type": "string"
+    },
+    "responsibility_level": {
+      "enum": [
+        "independent",
+        "lead",
+        "responsible",
+        "participate",
+        "assist"
+      ],
+      "type": "string"
+    },
+    "conditions": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "fact_refs": {
+      "items": {
+        "properties": {
+          "fact_id": {
+            "type": "string"
+          },
+          "version": {
+            "exclusiveMinimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "fact_id",
+          "version"
+        ],
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "minItems": 1,
+      "type": "array"
+    },
+    "source_text": {
+      "type": "string"
+    },
+    "source_span": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "claim_id",
+    "bullet_id",
+    "subject",
+    "action",
+    "object",
+    "scope",
+    "responsibility_level",
+    "conditions",
+    "fact_refs",
+    "source_text",
+    "source_span"
+  ],
+  "additionalProperties": false,
+  "type": "object"
+}

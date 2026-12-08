@@ -1,0 +1,8 @@
+{
+  "name": "职责降低",
+  "resume_text": "独立负责方案设计。",
+  "extracted_content": "参与方案设计",
+  "expect_missing": ["独立", "负责"],
+  "expect_passed": false,
+  "note": "独立负责被弱化为参与"
+}

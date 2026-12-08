@@ -1,0 +1,111 @@
+{
+  "properties": {
+    "scores": {
+      "type": "object"
+    },
+    "reasons": {
+      "type": "object"
+    },
+    "weighted_total": {
+      "type": "number"
+    },
+    "findings": {
+      "items": {
+        "properties": {
+          "dimension": {
+            "type": "string"
+          },
+          "severity": {
+            "enum": [
+              "LOW",
+              "MEDIUM",
+              "HIGH",
+              "CRITICAL"
+            ],
+            "type": "string"
+          },
+          "issue": {
+            "type": "string"
+          },
+          "resume_paragraph": {
+            "type": "string"
+          },
+          "jd_requirement": {
+            "type": "string"
+          },
+          "suggestion": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dimension",
+          "severity",
+          "issue",
+          "resume_paragraph",
+          "jd_requirement",
+          "suggestion"
+        ],
+        "additionalProperties": false,
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "verdict": {
+      "enum": [
+        "PASS",
+        "REVISE",
+        "BLOCK"
+      ],
+      "type": "string"
+    },
+    "thresholds": {
+      "properties": {
+        "pass_total": {
+          "type": "number"
+        },
+        "min_dimension": {
+          "type": "integer"
+        },
+        "max_high_findings": {
+          "type": "integer"
+        },
+        "max_medium_findings": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pass_total",
+        "min_dimension",
+        "max_high_findings",
+        "max_medium_findings"
+      ],
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "context_fields": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "model_note": {
+      "type": "string"
+    },
+    "ats": {
+      "type": "object"
+    }
+  },
+  "required": [
+    "scores",
+    "reasons",
+    "weighted_total",
+    "findings",
+    "verdict",
+    "thresholds",
+    "context_fields",
+    "model_note",
+    "ats"
+  ],
+  "additionalProperties": false,
+  "type": "object"
+}
