@@ -240,4 +240,4 @@ Skill 会被放进各种环境（本地、容器、CI），装不上依赖就等
 
 ## License
 
-本仓库按 MIT License 发布，详见 `LICENSE`。
+本仓库按 MIT License 发布，详见 `LICENSE.md`。
