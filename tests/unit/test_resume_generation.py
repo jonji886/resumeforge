@@ -11,7 +11,7 @@ from app.core.errors import AuditCriticalError, ResumeForgeError
 from app.core.logging import utc_now
 from app.domain.facts import Confirmation, Fact, FactSource
 from app.llm.schemas.extraction import ExtractionResult
-from app.llm.schemas.generation import GeneratedBullet, GeneratedClaim, GenerationResult
+from app.llm.schemas.generation import GeneratedBullet, GenerationResult
 from app.services.exporter import export_resume, render_markdown, run_export_checks
 from app.services.fact_manager import FactManager
 from app.services.jd_analyzer import analyze_jd_basic
@@ -56,50 +56,38 @@ def _seed(db: Database, confirm: bool = True) -> str:
 
 
 class GoodAdapter:
+    """B 组后模型只输出 bullet 文本 + bullet 级事实引用，Claim 由引擎推导。"""
+
     def __init__(self):
         self.prompts: list[str] = []
 
     def generate(self, prompt, schema, **kwargs):
         self.prompts.append(prompt)
         assert schema is GenerationResult
-        return GenerationResult(bullets=[
-            GeneratedBullet(
-                bullet_id="B1",
-                text="独立负责20+家企业客户技术支持，参与ERP/MES系统集成。",
-                claims=[
-                    GeneratedClaim(claim_id="K1", subject="候选人", action="独立负责",
-                                   object="客户技术支持", scope="20+家",
-                                   responsibility_level="independent", fact_ids=["F1"]),
-                    GeneratedClaim(claim_id="K2", subject="候选人", action="参与",
-                                   object="ERP/MES系统集成",
-                                   responsibility_level="participate", fact_ids=["F2"]),
-                ],
-            )
-        ])
+        return GenerationResult(bullets=[GeneratedBullet(
+            bullet_id="B1",
+            text="独立负责20+家企业客户技术支持，参与ERP/MES系统集成。",
+            fact_ids=["F1", "F2"],
+        )])
 
 
 class BadAdapter:
-    """每一轮都把"参与"拆成"独立负责"——确定性审计必须持续打回（C7）。"""
+    """每一轮都把"参与"写成"独立负责"——确定性审计必须持续打回（C7）。
+
+    B 组后失真发生在 bullet 文本层，由引擎推导进 claim 后被 fact_audit /
+    R05 对照事实原文拦截（claim↔fact 是唯一外部基准，见 CHANGELOG）。
+    """
 
     def __init__(self):
         self.calls = 0
 
     def generate(self, prompt, schema, **kwargs):
         self.calls += 1
-        return GenerationResult(bullets=[
-            GeneratedBullet(
-                bullet_id="B1",
-                text="独立负责20+家企业客户技术支持，独立负责ERP/MES系统集成。",
-                claims=[
-                    GeneratedClaim(claim_id="K1", subject="候选人", action="独立负责",
-                                   object="客户技术支持", scope="20+家",
-                                   responsibility_level="independent", fact_ids=["F1"]),
-                    GeneratedClaim(claim_id="K2", subject="候选人", action="独立负责",
-                                   object="ERP/MES系统集成",
-                                   responsibility_level="independent", fact_ids=["F2"]),
-                ],
-            )
-        ])
+        return GenerationResult(bullets=[GeneratedBullet(
+            bullet_id="B1",
+            text="独立负责20+家企业客户技术支持，独立负责ERP/MES系统集成。",
+            fact_ids=["F1", "F2"],
+        )])
 
 
 class EmptyAdapter:
@@ -145,7 +133,8 @@ def test_good_generation_exports(db):
     jd_id = _seed(db)
     outcome = generate_resume(db, GoodAdapter(), "TEST", jd_id, run_id="RUNOK")
     exports = Path(db.path).parent / "exports"
-    result = export_resume(db, exports, outcome.resume.resume_version_id)
+    result = export_resume(db, exports, outcome.resume.resume_version_id,
+                           approval="用户确认：已核对 diff")
     assert result["status"] == "exported"
     md = Path(result["markdown"]).read_text(encoding="utf-8")
     js = json.loads(Path(result["json"]).read_text(encoding="utf-8"))

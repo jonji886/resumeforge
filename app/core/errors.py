@@ -52,12 +52,16 @@ class InvalidFactVersionError(ResumeForgeError):
 
 
 class AuditCriticalError(ResumeForgeError):
-    def __init__(self, details: list[dict[str, Any]]):
-        super().__init__(
-            AUDIT_CRITICAL,
-            "审计存在未解决的 Critical/High 风险，禁止导出",
-            {"findings": details},
-        )
+    def __init__(
+        self,
+        details: list[dict[str, Any]],
+        extra: dict[str, Any] | None = None,
+        message: str = "审计存在未解决的 Critical/High 风险，禁止导出",
+    ):
+        context: dict[str, Any] = {"findings": details}
+        if extra:
+            context.update(extra)
+        super().__init__(AUDIT_CRITICAL, message, context)
 
 
 class UnsupportedFormatError(ResumeForgeError):

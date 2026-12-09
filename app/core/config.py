@@ -4,15 +4,27 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+import sys
 from urllib.parse import urlparse
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # 项目根目录：app/core/config.py → 上溯两级。
-# 用于把相对 data_dir / db_path 钉死到仓库内，杜绝"在别的 cwd 运行 CLI
-# 静默新建空库"的企业级事故（数据看似丢失，实为写错位置）。
+# 用于把**显式给出的相对** data_dir / db_path 钉死到仓库内，杜绝"在别的 cwd
+# 运行 CLI 静默新建空库"的企业级事故（数据看似丢失，实为写错位置）。
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _default_data_dir() -> Path:
+    """默认数据目录：用户 home 下的 ~/.resumeforge/data（RESUMEFORGE_HOME 可覆盖）。
+
+    个人简历/事实库/导出件一律不落进 Skill 目录：Skill 目录会被整包分发、
+    被用户手工复制、被打包脚本按目录名白名单排除——默认放这里等于默认泄露。
+    """
+    from app.core.paths import user_home
+
+    return user_home() / "data"
 
 
 class Settings(BaseSettings):
@@ -23,7 +35,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    data_dir: Path = Field(default=Path("data"))
+    data_dir: Path = Field(default_factory=_default_data_dir)
     db_path: Path | None = None
 
     llm_base_url: str = "https://api.openai.com/v1"
@@ -71,6 +83,7 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _anchor_relative_paths(self) -> "Settings":
+        # 只有**显式给出的相对路径**才锚到仓库根；默认值来自 home，天然绝对。
         if not self.data_dir.is_absolute():
             self.data_dir = PROJECT_ROOT / self.data_dir
         if self.db_path is not None and not self.db_path.is_absolute():
@@ -115,6 +128,19 @@ class Settings(BaseSettings):
             self.data_dir / "reports",
         ):
             path.mkdir(parents=True, exist_ok=True)
+        self._warn_legacy_repo_data()
+
+    def _warn_legacy_repo_data(self) -> None:
+        """旧版本把数据写在 <仓库>/data。迁移期只提示，绝不自动搬运个人数据。"""
+        legacy = PROJECT_ROOT / "data" / "database" / "resumeforge.db"
+        if not legacy.exists() or self.resolved_db_path.exists():
+            return
+        print(
+            f"warning: 检测到旧版数据库 {legacy}，但当前数据目录已迁到 {self.data_dir}。\n"
+            "         系统不会自动搬运个人数据。如需沿用旧库，请手动移动该文件，或设置\n"
+            f"         RESUMEFORGE_DATA_DIR={PROJECT_ROOT / 'data'} 继续使用旧位置。",
+            file=sys.stderr,
+        )
 
     def assert_model_allowed(self, base_url: str | None = None) -> None:
         """本地模式只接受本机模型端点，避免"数据存本地但推理在云端"的误导（PRD 7.9.5）。"""

@@ -17,7 +17,9 @@ dependencies = [
 dev = ["pytest>=8,<9"]
 
 [project.scripts]
-resumeforge = "app.cli.commands:main"
+# 必须走 __main__ 的分发器：直接指 app.cli.commands:main 会让 V4 命令
+# （judge / benchmark-* / blind-* / feedback-* / badcase-gate）在打包后不可用。
+resumeforge = "resumeforge.__main__:main"
 
 [tool.setuptools.packages.find]
 include = ["app*", "resumeforge*"]

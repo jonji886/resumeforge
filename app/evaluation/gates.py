@@ -27,7 +27,13 @@ def decide_quality(
     verification: VerificationReport | None = None,
     human_approved: bool = False,
     unresolved_issues: list[str] | None = None,
+    judge_blocking: bool = True,
 ) -> QualityDecision:
+    """最终质量决策。
+
+    judge_blocking=False 时 HR Judge 只产出参考意见、不参与阻断：未校准的启发式
+    评分不能否决事实正确的简历（阻断权只给确定性规则与 Claim 核验）。
+    """
     issues = list(unresolved_issues or [])
     reasons: list[str] = []
 
@@ -52,20 +58,33 @@ def decide_quality(
             human_approved=human_approved, unresolved_issues=issues,
         )
 
-    if judge.verdict == "BLOCK":
-        return QualityDecision(
-            verdict="BLOCK", reasons=["HR Judge 判定 BLOCK"], export_allowed=False,
-            human_approved=human_approved, unresolved_issues=issues,
-        )
-    if judge.verdict == "REVISE" or issues:
-        if judge.verdict == "REVISE":
-            reasons.append("HR Judge 判定 REVISE")
+    if judge_blocking:
+        if judge.verdict == "BLOCK":
+            return QualityDecision(
+                verdict="BLOCK", reasons=["HR Judge 判定 BLOCK"], export_allowed=False,
+                human_approved=human_approved, unresolved_issues=issues,
+            )
+        if judge.verdict == "REVISE" or issues:
+            if judge.verdict == "REVISE":
+                reasons.append("HR Judge 判定 REVISE")
+            if issues:
+                reasons.append("仍有未解决问题：" + ", ".join(issues))
+            return QualityDecision(
+                verdict="REVISE", reasons=reasons, export_allowed=False,
+                human_approved=human_approved, unresolved_issues=issues,
+            )
+    else:
+        if judge.verdict != "PASS":
+            reasons.append(
+                f"HR 参考评分 {judge.verdict}（加权 {judge.weighted_total}，阈值 "
+                f"{judge.thresholds.pass_total}）；该项未校准，仅作参考，不阻断导出"
+            )
         if issues:
             reasons.append("仍有未解决问题：" + ", ".join(issues))
-        return QualityDecision(
-            verdict="REVISE", reasons=reasons, export_allowed=False,
-            human_approved=human_approved, unresolved_issues=issues,
-        )
+            return QualityDecision(
+                verdict="REVISE", reasons=reasons, export_allowed=False,
+                human_approved=human_approved, unresolved_issues=issues,
+            )
 
     reasons.append("自动门禁全部通过")
     return QualityDecision(

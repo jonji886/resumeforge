@@ -36,6 +36,18 @@ _SECTIONS = {
     "personal_contribution": "项目经历",
 }
 
+# 好答案示例（P1）：正向示范比负向约束好理解；示例只给"格式骨架"
+# （含数字/日期/本人动作的槽位提示），不给内容暗示，不违反防诱导（F3.3.6）。
+# 引擎只输出文本，是否渲染由 Skill 层决定。
+_EXAMPLES = {
+    "responsibility": "例：在 X 项目中我负责需求评审与方案设计，产出 12 页方案文档，2026-03 通过客户验收。（本人动作 + 数字 + 日期）",
+    "technical_capability": "例：我用 Dify 搭建 RAG 知识库问答，完成文档切分与召回调优，问答准确率从 61% 提升到 84%。（工具 + 做了什么 + 量化程度）",
+    "business_scenario": "例：某零售客户客服场景，会话自动生成回复草稿，我参与 PoC 搭建，2026-09 通过验收。（客户/行业 + 场景 + 角色 + 阶段）",
+    "project_scale": "例：系统日均订单 3 万单，覆盖 6 个站点，团队 8 人，我负责其中 2 个模块。（规模数字 + 时间范围；没有数据直接说明）",
+    "business_result": "例：上线后人工处理量下降 35%，月节省工时 120 小时，2026-06 起持续。（结果数字 + 时间锚点；没有数据直接说明）",
+    "personal_contribution": "例：方案设计、PoC 搭建、客户演示是我本人完成；部署与运维由交付团队负责。（我做的 / 他人做的分开写）",
+}
+
 
 class InterviewQuestion(BaseModel):
     question_id: str
@@ -49,10 +61,16 @@ class InterviewQuestion(BaseModel):
     round: int = Field(ge=1, le=2)
     status: QuestionStatus = "pending"
     answer: str | None = None
+    # P1/P2 展示元数据：默认值保证旧 session JSON 与既有构造兼容。
+    gap_type: str = "technical_capability"
+    example_answer: str | None = None
 
     @model_validator(mode="after")
     def _no_fabricated_answer(self) -> "InterviewQuestion":
-        if self.status in {"pending", "skipped", "unknown", "denied", "needs_clarification"} and self.answer:
+        # 防代填：未处理（pending）与空跳过（skipped）不得携带答案。
+        # denied/unknown/needs_clarification 保留的是**用户原话**（record_answer 写入），
+        # 属已处理终态/半终态，允许带答案——落盘-重载回验必须通过（interview 会话持久化）。
+        if self.status in {"pending", "skipped"} and self.answer:
             raise ValueError("未完成的问题不得携带答案")
         return self
 
@@ -102,21 +120,52 @@ def build_questions(
             target_section=_SECTIONS.get(gap.gap_type, "工作经历"),
             priority=gap.priority,
             round=1,
+            gap_type=gap.gap_type,
+            example_answer=_EXAMPLES.get(gap.gap_type),
         ))
     return questions
 
 
+def session_progress(session: InterviewSession) -> dict:
+    """确定性进度（P1）：当前轮次、上限与逐状态计数，供界面渲染进度条。"""
+    counts: dict[str, int] = {}
+    for question in session.questions:
+        counts[question.status] = counts.get(question.status, 0) + 1
+    answered = sum(
+        counts.get(status, 0)
+        for status in ("answered", "skipped", "unknown", "denied", "needs_clarification", "completed")
+    )
+    return {
+        "current_round": session.current_round,
+        "max_rounds": session.max_rounds,
+        "max_per_round": session.max_per_round,
+        "total": len(session.questions),
+        "answered": answered,
+        "pending": counts.get("pending", 0),
+        "status_counts": counts,
+    }
+
+
 def next_question(session: InterviewSession) -> InterviewQuestion | None:
     """Return exactly one pending question within the 2-round / 3-per-round cap."""
+    batch = round_questions(session)
+    return batch[0] if batch else None
+
+
+def round_questions(session: InterviewSession) -> list[InterviewQuestion]:
+    """本轮可渲染的问题批次（≤ max_per_round - 本轮已处理数），轮次推进与
+    next_question 同一规则；批量采集（一次性渲染全部卡）与逐题采集共用此口径，
+    一题一答的质量规则（轮次上限、去重）由本函数与 record_answer 强制，
+    与渲染形态无关。"""
     pending = [q for q in session.questions if q.status == "pending"]
     if not pending:
-        return None
+        return []
     in_round = [q for q in pending if q.round == session.current_round]
-    answered_in_round = sum(
+    handled_in_round = sum(
         1 for q in session.questions
         if q.round == session.current_round and q.status != "pending"
     )
-    if (not in_round or answered_in_round >= session.max_per_round) \
+    if (not in_round or handled_in_round >= session.max_per_round) \
             and session.current_round < session.max_rounds:
         next_round = session.current_round + 1
         promoted = 0
@@ -127,9 +176,10 @@ def next_question(session: InterviewSession) -> InterviewQuestion | None:
             promoted += 1
         session.current_round = next_round
         in_round = [q for q in pending if q.round == next_round]
-    if not in_round:
-        return None
-    return sorted(in_round, key=lambda q: (0 if q.priority == "high" else 1, q.question_id))[0]
+        handled_in_round = 0
+    room = max(session.max_per_round - handled_in_round, 0)
+    ordered = sorted(in_round, key=lambda q: (0 if q.priority == "high" else 1, q.question_id))
+    return ordered[:room]
 
 
 def record_answer(session: InterviewSession, question_id: str, answer: str | None) -> InterviewQuestion:

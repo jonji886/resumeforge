@@ -36,3 +36,11 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# 构建产物：zip 每次重建都不同，不入库（内容随打包脚本变化）
+dist/*.zip
+
+# 本地基准测试产物（A 组提速验证）
+.bench/
+.bench-home*/
+.pytest-tmp/

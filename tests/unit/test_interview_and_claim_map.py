@@ -11,7 +11,8 @@ from app.domain.facts import FactRef
 from app.domain.jd import Gap, JDRequirement
 from app.generation.claim_map import build_claim_map
 from app.interview.engine import (
-    InterviewQuestion, InterviewSession, build_questions, next_question, record_answer,
+    InterviewQuestion, InterviewSession, build_questions, next_question,
+    record_answer, round_questions, session_progress,
 )
 from tests.unit.test_mapping import admitted
 
@@ -81,6 +82,57 @@ def test_uncompleted_question_cannot_carry_answer():
             why="w", fact_gap="f", target_section="s", priority="high",
             status="pending", answer="编造的答案",
         )
+
+
+def test_question_carries_gap_type_and_example_answer():
+    """P1：每题带确定性好答案示例与 gap_type，供问题卡渲染。"""
+    question = build_questions(gaps(1), requirements(1))[0]
+    assert question.gap_type == "responsibility"
+    assert question.example_answer and "例：" in question.example_answer
+
+
+def test_legacy_question_without_new_fields_still_loads():
+    """P1 兼容：旧 session JSON 无 gap_type/example_answer 字段可正常校验。"""
+    legacy = InterviewQuestion.model_validate({
+        "question_id": "Q1", "requirement_id": "R1", "gap_id": "G1", "question": "q",
+        "why": "w", "fact_gap": "f", "target_section": "s", "priority": "high",
+        "round": 1, "status": "pending", "answer": None,
+    })
+    assert legacy.gap_type == "technical_capability"
+    assert legacy.example_answer is None
+
+
+def test_session_progress_counts_states_deterministically():
+    session = InterviewSession(session_id="SP1", questions=build_questions(gaps(4), requirements(4)))
+    qids = [q.question_id for q in session.questions]
+    record_answer(session, qids[0], "我在项目中独立负责该模块交付，历时三个月。")
+    record_answer(session, qids[1], "没有相关经历")
+    record_answer(session, qids[2], None)
+    progress = session_progress(session)
+    assert progress["current_round"] == 1 and progress["max_rounds"] == 2
+    assert progress["total"] == 4
+    assert progress["answered"] == 3  # answered + denied + skipped 均算已处理
+    assert progress["pending"] == 1
+    assert progress["status_counts"] == {"answered": 1, "denied": 1, "skipped": 1, "pending": 1}
+
+
+def test_round_questions_batch_respects_round_cap():
+    """A2：批量取题与逐题 next 同一轮次口径——每轮最多 3 题、两轮上限。"""
+    session = InterviewSession(session_id="BQ1", questions=build_questions(gaps(7), requirements(7)))
+    first = round_questions(session)
+    assert len(first) == 3
+    assert len(session.questions) == 7  # 批次只取 3，不吞掉其余 pending
+
+    # 逐个推进后，批次缩容
+    record_answer(session, first[0].question_id, "我在项目中独立负责该模块交付。")
+    batch2 = round_questions(session)
+    assert len(batch2) == 2  # 本轮还剩 2 个名额
+    for q in batch2:
+        record_answer(session, q.question_id, "这是我对该能力要求的具体项目经历说明。")
+    # 本轮满 3 → 下一批进入第 2 轮，仍然 ≤3
+    batch3 = round_questions(session)
+    assert session.current_round == 2
+    assert len(batch3) == 3
 
 
 def test_claim_map_maps_claims_to_facts_and_flags_unsupported():

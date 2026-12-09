@@ -112,3 +112,23 @@ All phases 0–6 complete; real-model integration verified. See `docs/final_repo
   `--semantic` can exceed a 300 s wrapper timeout. This is latency, not a failure.
 - DOCX/PDF extraction dependencies were not installable in this sandbox; only the
   explicit missing-dependency error path was verified.
+
+## Wiring pass — doc/implementation alignment (2026-12-08)
+
+Earlier phases added modules that were not on the main path; the README described some of
+them as if they were. This pass closed the gap in code rather than softening the docs.
+
+| Item | Before | After | Evidence |
+|---|---|---|---|
+| Data directory | `<repo>/data` | `~/.resumeforge/data` (RESUMEFORGE_HOME) | `app/core/config.py:_default_data_dir` |
+| Export approval | prompt-level only | engine-enforced `approval` statement | `app/services/exporter.py:_approval_state` |
+| R01–R11 rule auditor | library only | every generate round + export | `app/audit/v4_adapter.py`, `resume_generator.py` |
+| Claim Verifier | library only | `--verify`, blocks on CONTRADICTED/UNSUPPORTED | `app/audit/verifier_llm.py` |
+| Audit findings | single `audit_status` string | `audits` / `audit_findings` rows per run | `app/services/audit_recorder.py` |
+| HR Judge | library only | computed on export, advisory (`judge_blocking=False`) | `app/evaluation/gates.py` |
+| Console script | V3 commands only | dispatches V3 + V4 | `resumeforge/__main__.py:main` |
+
+Still not wired: `evaluation/repair_loop.py` (generator keeps its own 2-round loop),
+`mapping/`, `interview/`, `generation/` CLI entry points.
+
+Full suite after the pass: **165 passed, 0 failed** (`bash scripts/run_tests.sh`).

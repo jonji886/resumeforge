@@ -19,5 +19,10 @@ def dispatch(argv: list[str]) -> int:
     return v3_main(argv)
 
 
+def main(argv: list[str] | None = None) -> int:
+    """console script 入口（pyproject `resumeforge = resumeforge.__main__:main`）。"""
+    return dispatch(list(sys.argv[1:] if argv is None else argv))
+
+
 if __name__ == "__main__":
-    raise SystemExit(dispatch(sys.argv[1:]))
+    raise SystemExit(main())

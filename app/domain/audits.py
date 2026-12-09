@@ -12,7 +12,8 @@ from pydantic import BaseModel, Field
 Severity = Literal["critical", "high", "medium", "low", "info"]
 CoverageStatus = Literal["covered", "partially_covered", "missing", "uncertain", "distorted", "exempted"]
 AuditType = Literal[
-    "source_coverage", "claim_coverage", "fact", "interview_defensibility", "export_validation"
+    "source_coverage", "claim_coverage", "fact", "rules_v4", "claim_verification",
+    "interview_defensibility", "export_validation",
 ]
 
 

@@ -15,7 +15,7 @@ Key invariants:
 | Entity | Fields | Storage |
 |---|---|---|
 | RequirementMapping | requirement_id, match_type (DIRECT/TRANSFERABLE/UNKNOWN/MISSING), fact_ids, evidence, difference_note | `mappings/<jd_id>.json` |
-| InterviewQuestion | question_id, requirement_id, fact_gap_id, why, target_section, round, status | `interviews/<task_id>.json` |
+| InterviewQuestion | question_id, requirement_id, fact_gap_id, why, target_section, round, status, gap_type, example_answer | `interviews/<session_id>.json` |
 | HRJudgeResult | scores, reasons, findings, verdict (PASS/REVISE/BLOCK), context_fingerprint | `evaluations/judge_<version>.json` |
 | BenchmarkCase | jd, resume, facts, confirmations, ground_truth, expected | `evaluations/benchmarks/<case_id>.json` |
 | Feedback | feedback_id, skill_version, category, severity, target_claim_id, user_action, evidence_verified, consent_to_share, status | `feedback/feedback.jsonl` |

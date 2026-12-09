@@ -158,18 +158,12 @@ class GoodAdapter:
 
     def generate(self, prompt, schema, **kwargs):
         self.calls += 1
-        from app.llm.schemas.generation import GeneratedBullet, GeneratedClaim, GenerationResult
+        from app.llm.schemas.generation import GeneratedBullet, GenerationResult
         return GenerationResult(bullets=[GeneratedBullet(
             bullet_id="B1",
             text="独立负责20+家企业客户技术支持，参与ERP/MES系统集成。",
-            claims=[
-                GeneratedClaim(claim_id="K1", subject="候选人", action="独立负责",
-                               object="客户技术支持", scope="20+家",
-                               responsibility_level="independent", fact_ids=["F1"]),
-                GeneratedClaim(claim_id="K2", subject="候选人", action="参与",
-                               object="ERP/MES系统集成",
-                               responsibility_level="participate", fact_ids=["F2"]),
-            ])])
+            fact_ids=["F1", "F2"],
+        )])
 
 
 def test_facts_update_demotes_confirmation_and_blocks_reexport(db):
@@ -177,7 +171,8 @@ def test_facts_update_demotes_confirmation_and_blocks_reexport(db):
     _seed_generation_env(db)
     outcome = generate_resume(db, GoodAdapter(), "TEST", "JD_GEN", run_id="RUNFIX")
     exports = Path(db.path).parent / "exports"
-    assert export_resume(db, exports, outcome.resume.resume_version_id)["status"] == "exported"
+    assert export_resume(db, exports, outcome.resume.resume_version_id,
+                         approval="用户确认：已核对 diff")["status"] == "exported"
 
     manager = FactManager(db)
     updated = manager.update_content(
@@ -264,20 +259,14 @@ def test_generation_budget_exhausted_keeps_blocked_result(db):
             self.calls = 0
 
         def generate(self, prompt, schema, **kwargs):
-            from app.llm.schemas.generation import GeneratedBullet, GeneratedClaim, GenerationResult
+            from app.llm.schemas.generation import GeneratedBullet, GenerationResult
             self.calls += 1
             if self.calls == 1:  # 首轮失真 → blocking
                 return GenerationResult(bullets=[GeneratedBullet(
                     bullet_id="B1",
                     text="独立负责20+家企业客户技术支持，独立负责ERP/MES系统集成。",
-                    claims=[
-                        GeneratedClaim(claim_id="K1", subject="候选人", action="独立负责",
-                                       object="客户技术支持", scope="20+家",
-                                       responsibility_level="independent", fact_ids=["F1"]),
-                        GeneratedClaim(claim_id="K2", subject="候选人", action="独立负责",
-                                       object="ERP/MES系统集成",
-                                       responsibility_level="independent", fact_ids=["F2"]),
-                    ])])
+                    fact_ids=["F1", "F2"],
+                )])
             raise ResumeForgeError("BUDGET_EXCEEDED", "预算耗尽（模拟）")
 
     _seed_generation_env(db)
@@ -295,7 +284,8 @@ def test_export_writes_diff_file(db):
     _seed_generation_env(db)
     outcome = generate_resume(db, GoodAdapter(), "TEST", "JD_GEN", run_id="RUNDIFF")
     result = export_resume(db, Path(db.path).parent / "exports",
-                           outcome.resume.resume_version_id)
+                           outcome.resume.resume_version_id,
+                           approval="用户确认：已核对 diff")
     diff_path = Path(result["diff"])
     assert diff_path.exists()
     diff_text = diff_path.read_text(encoding="utf-8")
