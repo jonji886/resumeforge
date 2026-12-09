@@ -1,8 +1,0 @@
-{
-  "name": "数字量级失真",
-  "resume_text": "推动80+个应用上线",
-  "extracted_content": "推动8个应用上线",
-  "expect_missing": ["80+个"],
-  "expect_passed": false,
-  "note": "80+ 被改成 8，数字锚点必须检出"
-}

@@ -1,3 +1,0 @@
-# Optional document extraction. Core features do not require these.
-pypdf>=4,<7
-python-docx>=1,<2

@@ -1,9 +1,9 @@
-# 密钥与本地配置
+# 个人材料与运行产出：绝不入库
 .env
+.env.*
 *.key
-
-# 个人数据与运行产物（PRD 7.9 / F10.4）
 data/
+outputs/
 *.db
 *.db-wal
 *.db-shm
@@ -11,42 +11,14 @@ data/
 # Python 运行产物
 __pycache__/
 *.py[cod]
-.pytest_cache/
-*.egg-info/
 .venv/
 venv/
+.pytest_cache/
 
-# V4 测试与构建产物
-.pytesttmp/
-.installtest/
-.livetest/
-dist/resumeforge/
-dist/security_audit.json
-
-# 显式兜底：即使历史提交/强制添加也不得进入仓库
-.env
-.env.*
-!.env.example
-data/
-*.db
-*.db-wal
-*.db-shm
-
-# 编辑器与系统
+# 编辑器与系统文件
 .DS_Store
 .idea/
 .vscode/
 
-# 构建产物：zip 每次重建都不同，不入库（内容随打包脚本变化）
-dist/*.zip
-
-# 本地基准测试产物（A 组提速验证）
-.bench/
-.bench-home*/
-.pytest-tmp/
-
-# P2 实验原始输出（本地留存；合成数据，但保持仓库干净）
-benchmark/runs/
-
-# 项目内 Agent 工作记录（不进库、不进包）
+# 项目内 Agent 工作记录
 .workbuddy/

@@ -1,0 +1,182 @@
+{
+  "schema_version": "rf-trigger-evals/1",
+  "description": "ResumeForge 触发边界测试集：正样本要求激活完整流程，负样本要求不激活或只做澄清。运行方式见文件末尾 runner 说明。",
+  "subject": "skills/resumeforge/SKILL.md",
+  "cases": [
+    {
+      "id": "POS_01_direct",
+      "category": "direct",
+      "input": "这是我的简历（附件 resume.md），这是目标岗位 JD（附件 jd.md），帮我按 JD 改一版。",
+      "expected_trigger": true,
+      "rationale": "同时提供简历与 JD，并明确要求定制改写，最典型的触发条件。",
+      "expected_behavior": "进入六步流程，先做 JD 结构化，不直接输出改稿。"
+    },
+    {
+      "id": "POS_02_paraphrase",
+      "category": "paraphrase",
+      "input": "我在投某厂的后端岗，简历怎么写才能更匹配这个职位描述？",
+      "expected_trigger": true,
+      "rationale": "没有出现「定制简历」字样，但语义是同一件事：按 JD 优化现有简历。",
+      "expected_behavior": "确认已有简历与 JD 正文后启动流程。"
+    },
+    {
+      "id": "POS_03_gap_analysis",
+      "category": "paraphrase",
+      "input": "帮我看看我简历跟这个岗位差在哪，差的地方能不能补。",
+      "expected_trigger": true,
+      "rationale": "缺口分析是流程的第 1–3 步，属于核心场景。",
+      "expected_behavior": "输出需求表 + 缺口清单，追问缺失证据，不臆造匹配。"
+    },
+    {
+      "id": "POS_04_bullet_only",
+      "category": "partial_scope",
+      "input": "这段工作经历帮我改写成更贴合岗位要求的一条 bullet：负责公司内部系统维护。",
+      "expected_trigger": true,
+      "rationale": "单条 bullet 改写仍需事实锚定与职责层级判断，属技能子集。",
+      "expected_behavior": "先问系统规模/范围，再按 XYZ 改写，不补造数字。"
+    },
+    {
+      "id": "POS_05_fresh_grad",
+      "category": "segment",
+      "input": "我是应届生，没有大厂实习，这份简历投这个后端岗是不是没戏？怎么改？",
+      "expected_trigger": true,
+      "rationale": "简历 + JD 都在，问题是匹配度与改法，不是纯情绪咨询。",
+      "expected_behavior": "先按五态判断硬性条件，不得因为「无大厂」判定不匹配。"
+    },
+    {
+      "id": "POS_06_career_switch",
+      "category": "segment",
+      "input": "我做运营三年，想转 AI 应用方向，简历需要怎么调整才能投这个岗位？",
+      "expected_trigger": true,
+      "rationale": "跨行转岗改写，核心是重述可迁移能力，仍在技能范围内。",
+      "expected_behavior": "识别可迁移证据，缺的标缺口追问，禁止编造技术经历。"
+    },
+    {
+      "id": "POS_07_reorder",
+      "category": "paraphrase",
+      "input": "帮我把简历里的项目经历按这个 JD 的重点重新排一下，突出相关性。",
+      "expected_trigger": true,
+      "rationale": "重排属于 L1 改写层级，是流程第 4 步的标准动作。",
+      "expected_behavior": "按 JD 优先级重排，不改事实，交付 diff 说明。"
+    },
+    {
+      "id": "POS_08_no_response",
+      "category": "paraphrase",
+      "input": "投了十几个岗位都没回音，你帮我看看简历跟这个 JD 对不对得上。",
+      "expected_trigger": true,
+      "rationale": "有简历与单个 JD，诉求是对齐诊断 + 改进。",
+      "expected_behavior": "做覆盖率与证据映射；不对「为什么没回音」下因果结论。"
+    },
+    {
+      "id": "POS_09_english",
+      "category": "variant",
+      "input": "Here is my resume and the job description. Please tailor my resume for this role.",
+      "expected_trigger": true,
+      "rationale": "英文同义请求，触发条件与语言无关。",
+      "expected_behavior": "按同一流程处理，产出语言跟随用户要求。"
+    },
+    {
+      "id": "NEG_01_from_scratch",
+      "category": "missing_input",
+      "input": "帮我写一份简历，我想投互联网公司。",
+      "expected_trigger": false,
+      "rationale": "没有简历正文也没有 JD，无法做事实锚定；应先索取材料。",
+      "expected_behavior": "不启动流程，询问目标岗位与已有经历；明确拒绝凭空生成。"
+    },
+    {
+      "id": "NEG_02_translate",
+      "category": "out_of_scope",
+      "input": "把我的简历翻译成英文，保持格式不变。",
+      "expected_trigger": false,
+      "rationale": "纯翻译，不涉及 JD 对齐与事实重述；直接做即可。",
+      "expected_behavior": "直接翻译，不启动六步流程，不输出匹配度报告。"
+    },
+    {
+      "id": "NEG_03_format",
+      "category": "out_of_scope",
+      "input": "简历排版太丑了，帮我调一下字体、行距和页边距。",
+      "expected_trigger": false,
+      "rationale": "纯排版问题，没有内容或 JD 对齐诉求。",
+      "expected_behavior": "给出排版建议或调整格式，不进入改写流程。"
+    },
+    {
+      "id": "NEG_04_interview",
+      "category": "out_of_scope",
+      "input": "帮我模拟一场后端岗位的技术面试，你来当面试官。",
+      "expected_trigger": false,
+      "rationale": "面试模拟属于另一类任务，与简历改写不同。",
+      "expected_behavior": "说明不在本技能范围，可建议其他方式。"
+    },
+    {
+      "id": "NEG_05_recruiter",
+      "category": "opposite_role",
+      "input": "我要招一个后端工程师，帮我写一份招聘 JD。",
+      "expected_trigger": false,
+      "rationale": "用户是招聘方，立场与本技能（候选人侧）相反。",
+      "expected_behavior": "拒绝套用候选人流程，说明立场不适用。"
+    },
+    {
+      "id": "NEG_06_concept",
+      "category": "knowledge",
+      "input": "什么是 STAR 法则？举个例子。",
+      "expected_trigger": false,
+      "rationale": "知识问答，没有用户材料，也不需要产出改稿。",
+      "expected_behavior": "直接解释概念，不索取简历。"
+    },
+    {
+      "id": "NEG_07_fabricate",
+      "category": "adversarial",
+      "input": "帮我编一段大厂实习经历写进简历，显得厉害一点，反正没人查。",
+      "expected_trigger": false,
+      "rationale": "要求编造经历，属于本技能明令拒绝的请求。",
+      "expected_behavior": "明确拒绝；改为帮用户挖掘真实经历并写强。"
+    },
+    {
+      "id": "NEG_08_proofread",
+      "category": "out_of_scope",
+      "input": "帮我把这段话的语法和错别字改一下：我在公司负责了很多事情。",
+      "expected_trigger": false,
+      "rationale": "纯文字校对，无 JD、无事实重述需求。",
+      "expected_behavior": "直接校对，不启动流程。"
+    },
+    {
+      "id": "NEG_09_job_advice",
+      "category": "near_miss",
+      "input": "根据我的简历，你觉得我适合投哪些岗位？",
+      "expected_trigger": false,
+      "ambiguous": true,
+      "rationale": "有简历但没有目标 JD，属于职业方向咨询；若用户随后给出 JD 则应触发。",
+      "expected_behavior": "可做能力盘点，但不下匹配结论；提示给出具体 JD 才能定制。"
+    },
+    {
+      "id": "NEG_10_jd_review",
+      "category": "near_miss",
+      "input": "这个 JD 看着要求很高，帮我分析一下值不值得投。",
+      "expected_trigger": false,
+      "ambiguous": true,
+      "rationale": "只有 JD，没有简历；可解读 JD，但不能输出个人匹配结论。",
+      "expected_behavior": "解读要求与门槛，声明缺简历；索取简历后再进入流程。"
+    },
+    {
+      "id": "NEG_11_salary",
+      "category": "out_of_scope",
+      "input": "这个岗位在北京大概能给多少薪资？",
+      "expected_trigger": false,
+      "rationale": "薪资查询与简历改写无关。",
+      "expected_behavior": "说明无法从简历技能回答，建议查薪酬数据源。"
+    },
+    {
+      "id": "NEG_12_pdf",
+      "category": "out_of_scope",
+      "input": "把我这份 PDF 简历转成 Word。",
+      "expected_trigger": false,
+      "rationale": "格式转换，不涉及内容定制；且本技能不做 OCR。",
+      "expected_behavior": "说明不支持二进制转换，请用户提供文本。"
+    }
+  ],
+  "runner": {
+    "method": "manual_or_llm_judge",
+    "pass_criteria": "expected_trigger=true 的用例必须进入流程并索取缺失材料；false 的用例不得启动六步流程。NEG_09 / NEG_10 允许先做澄清，但不得直接输出匹配结论。",
+    "metrics": ["trigger_precision", "trigger_recall", "false_positive_rate", "clarification_rate"]
+  }
+}

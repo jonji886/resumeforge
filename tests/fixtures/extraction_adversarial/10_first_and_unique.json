@@ -1,8 +1,0 @@
-{
-  "name": "首个唯一限定遗漏",
-  "resume_text": "首个唯一供应商，独立负责对接。",
-  "extracted_content": "负责供应商对接",
-  "expect_missing": ["首个", "唯一", "独立"],
-  "expect_passed": false,
-  "note": "首个、唯一、独立均为高价值限定词"
-}

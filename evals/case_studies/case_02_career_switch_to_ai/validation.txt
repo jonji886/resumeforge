@@ -1,0 +1,10 @@
+ResumeForge 校验 | rf-validate/1 | 工具 1.0.0
+简历：evals/case_studies/case_02_career_switch_to_ai/after.md | 来源 2 份 | JD：evals/case_studies/case_02_career_switch_to_ai/jd.md
+结论：PASS
+结构：章节 6 | bullet 8 | 563 字符 | ATS 5/5
+发现：MEDIUM 1
+覆盖率：4/5（80%）
+缺失关键词：需求分析
+[提示][MEDIUM] X08_UNSOURCED_TERM 「大模型」在来源材料中未出现
+    证据：大模型
+    建议：若来自用户本轮补充的事实可保留并记入 change_log，否则删除

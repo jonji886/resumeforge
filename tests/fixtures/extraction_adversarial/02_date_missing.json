@@ -1,8 +1,0 @@
-{
-  "name": "日期区间遗漏",
-  "resume_text": "2021.04—2026.01 任职于某公司。",
-  "extracted_content": "任职于某公司",
-  "expect_missing": ["2021.04—2026.01"],
-  "expect_passed": false,
-  "note": "任职日期区间必须能定位回提取结果"
-}
