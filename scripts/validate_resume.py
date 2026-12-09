@@ -314,24 +314,27 @@ def check_numbers(resume: str, sources: list[CheckedDocument], report: Report) -
         return
     allowed_full: set[str] = set()
     allowed_digits: set[str] = set()
-    source_compact = ""
     for source in sources:
         allowed_full |= number_tokens(source.text)
         allowed_digits |= digit_tokens(source.text)
-        source_compact += compact(source.text)
 
     body = strip_dates(_LIST_PREFIX.sub(" ", normalize(resume)))
     body = _CONTACT_EMAIL.sub(" ", body)
     body = _CONTACT_PHONE.sub(" ", body)
     unsourced = []
     for match in _NUM_RE.finditer(body):
-        token = match.group("num") + (match.group("unit") or "").lower()
         digits = match.group("num")
-        if token in allowed_full or digits in allowed_digits:
+        unit = (match.group("unit") or "").lower()
+        if digits + unit in allowed_full:
             continue
-        if digits.isdigit() and any(
-            term in source_compact for term in cn_numeral(int(digits))
-        ):
+        # 数字与单位都必须一致：来源「20 家」不能为「20 万家」「20%」背书。
+        if unit:
+            numeral_spellings = cn_numeral(int(digits)) if digits.isdigit() else set()
+            if any((spelling + unit) in allowed_full for spelling in numeral_spellings):
+                continue
+        # 单位不在识别词表里时（如「8 位」「5 张」），退回纯数字比对，
+        # 否则单位解析失败会被误判成编造。
+        elif digits in allowed_digits:
             continue
         start = max(0, match.start() - 24)
         context = body[start : match.end() + 12].replace("\n", " ").strip()
