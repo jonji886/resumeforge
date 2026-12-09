@@ -1,134 +1,103 @@
 # Implementation Status
 
-Last updated: 2026-12-08 (Phase 0)
+Last updated: 2026-12-09（P0/P1 + P2 评测轮）
+维护规则：**本文件描述当前代码事实**。历史阶段结论留在 `docs/final_report.md`，
+测试数字的唯一来源是 `docs/VALIDATION.md`（必须来自实际执行）。
 
-## Phase 0 — Environment & Initialization: DONE
+## 当前状态一览
 
-| Item | Result | Evidence |
+| 能力 | 状态 | 证据 |
 |---|---|---|
-| Workspace | `~/WorkBuddy/2026-12-08-18-39-32` empty at start | `ls -la` |
-| Python | 3.14.3 | `python3 --version` |
-| Existing project | V3 engine at `~/CodeBuddy/ResumeForge` (app/, tests/, .venv, personal data) | filesystem inventory |
-| Skill spec | Verified via built-in `skill-creator`: SKILL.md frontmatter (`name`, `description`, `agent_created: true`), `scripts/`, `references/`, `assets/`; official packager at WorkBuddy.app/.../skill-creator/scripts/package_skill.py | skill loaded + file listing |
-| Model capability | V3 `app/llm/adapter.py` uses OpenAI-compatible HTTP endpoint via `httpx`; script cannot call WorkBuddy internal model. SKILL.md drives Agent-side semantic tasks; Python owns deterministic logic | source read |
-| Dependencies | venv with httpx 0.29.0, pydantic 2.14.4, pydantic-settings 2.16.4, pytest 8.4.2 | `pip list` |
-| Reuse decision | Copied source-only (app/, resumeforge/, tests/, scripts/, pyproject, README, PRD) into clean project; excluded `.env`, `data/`, `.tmp/`, baseline resumes, `data_resume.md`, `env-editable.key`, `*.db`, `__pycache__` | rsync command |
-| PII sanitization | Replaced real phone/email in `tests/unit/test_pii_exemption.py` with synthetic `139-0000-0000` / `zhangsan@example.com` | file edit |
-| Baseline test | 95 passed, 0 failed (`TMPDIR=<workspace>/.pytesttmp .venv/bin/python -m pytest -q`) | pytest output |
+| 事实提取 + 确定性机检准入 | 已实现、已测试 | `app/services/fact_extractor.py`、`app/audit/extract_gate.py` |
+| JD 解析 / 缺口识别 / 追问会话 | 已实现、已测试 | `app/services/jd_analyzer.py`、`app/services/gap_analyzer.py`、`app/interview/engine.py` |
+| 简历生成（≤2 轮修复） | 已实现、已测试 | `app/services/resume_generator.py` |
+| Claim Coverage / Fact Audit / R01–R11 | 已实现、默认执行、可阻断 | `app/audit/`、`app/cli/commands.py`（generate / audit / export 三处） |
+| Claim Verifier | 已实现、**默认不执行**（需 `--verify` + 独立裁判模型） | `app/audit/claim_verifier.py`、`app/audit/verifier_llm.py` |
+| 导出闭环（审计重跑 + 人工审批 + 内容指纹） | 已实现、已测试 | `app/services/exporter.py`、`app/evaluation/human_review.py` |
+| 环境体检 `doctor` | 已实现、已测试 | `app/cli/commands.py:_doctor` |
+| HR Judge | 已实现，**默认离线启发式**（`mode=HEURISTIC`），只作参考 | `app/evaluation/hr_judge.py` |
+| 语义审计 | 已实现，`--semantic` 才跑，需 reviewer 端点，不阻断 | `app/audit/semantic.py` |
+| Local Only 护栏 | 已实现、已测试（只认 loopback） | `app/core/config.py` |
+| Benchmark / 盲评 / 反馈 / Badcase | 已实现、已测试，均需手动触发 | `app/evaluation/`、`app/feedback/`、`app/improvement/` |
+| DOCX/PDF 输入 | 代码路径已实现，**本机未实测**（依赖未安装） | `app/services/document_parser.py` |
 
-## Spec conflict resolution (documented, not silent)
+## 审计状态语义（P0-1 统一口径）
 
-1. **V3 "zero human fact admission" vs V4 "allow user confirmation of key facts"** — not a hard conflict. V3 `auto_admitted` means "consistent with source text", explicitly NOT objective truth verification. V4 "allow confirmation" is implemented as the existing opt-in `facts confirm` path. No model extraction is ever labelled user-confirmed.
-2. **V4 mandatory human final review** — V3 export gate checks audit only. V4 adds an explicit `human_approved` requirement before any export. This is a new deterministic gate, not a prompt-level rule.
-3. **V4 UNKNOWN / MISSING / TRANSFERABLE** — V3 has `pending`/`rejected` fact statuses but no requirement-mapping vocabulary. V4 adds `app/mapping/` with DIRECT / TRANSFERABLE / UNKNOWN / MISSING; MISSING only from explicit user denial.
-4. **Directory layout** — V4 suggested `src/resumeforge/...`; reused V3's proven `app/` package instead to avoid breaking 95 passing tests. Documented in `architecture.md`.
-5. **pytest tmp_path** — sandbox pytest broker raises EEXIST on the system temp root. Workaround: set `TMPDIR` to workspace-local `.pytesttmp`. Recorded in `testing_strategy.md`; not a product defect.
+`audit_summary.claim_verification.status` 只可能是：
 
-## Completed modules
+| 值 | 含义 | 是否阻断导出 |
+|---|---|---|
+| `NOT_RUN` | 没要求跑（未加 `--verify`） | 否，但**不是通过** |
+| `SKIPPED` | 按明确规则跳过（附原因） | 否 |
+| `ERROR` | 要求跑了但执行失败（含裁判模型未配置、端点异常） | **是** |
+| `PASS` | 逐条核验无 CONTRADICTED/UNSUPPORTED | 否 |
+| `FAIL` | 存在 CONTRADICTED/UNSUPPORTED | **是** |
 
-- Reused V3: fact store/versions, sources, JD requirements, claims, audit rules, extraction gate, claim coverage, source coverage, semantic audit adapter, generation, export, workflow, CLI.
+必需审计（Claim Coverage / Fact Audit / R01–R11）每次导出全量重跑；人工审批与简历
+内容指纹绑定，内容或 diff 变化后旧审批失效。
 
-## Phase 1 — Fact Store & JD Parsing: DONE
+## 真实模型实测（历史记录，非当前自动化套件）
 
-- Reused V3 deterministic fact store, source tracking, JD parser (`analyze_jd_basic`), claim links.
-- Added `app/core/paths.py`: `RESUMEFORGE_HOME` isolation + path-traversal guard.
-- Added `app/mapping/requirement_mapping.py`: DIRECT / TRANSFERABLE / UNKNOWN / MISSING with P0/P1/P2 priority; MISSING only from explicit user denial; TRANSFERABLE requires a difference note; denied/pending facts excluded from evidence.
-- Tests: 108 passed (95 baseline + 13 new), 0 failed. Evidence: pytest run 2026-12-08.
+2026-12-08 曾用用户授权的 DeepSeek 主模型 + 跨厂商 reviewer 跑通过一次端到端：
+提取 9 条事实、生成 1 轮无阻断、语义审计 63 findings（0 high/critical）、5 次调用
+21,821 tokens、0 失败；同时暴露并修复两个真实缺陷（MD 标题被当 JD 要求；语义审计
+把"同模型"写死）。这是当时的实测结论，不是持续验证，也未做 HR 人工校准。
+复现方式见 `docs/VALIDATION.md`。
 
-## Phase 2 — Interview & Generation: DONE
+## 本轮（2026-12-09）P0/P1 变更
 
-- Added `app/interview/engine.py`: questions carry why / requirement_id / gap_id / target_section; one question at a time; 2 rounds × 3 questions; explicit answered/skipped/unknown/denied/needs_clarification states; no self-filling.
-- Added `app/generation/claim_map.py`: writes `claim_map.json` under the user data dir; unsupported claim IDs flagged; no internal IDs in resume body.
-- Reused V3 generator (2-round repair cap) and exporter (deterministic diff against original resume).
-- Tests: 116 passed, 0 failed. Evidence: pytest run 2026-12-08 with fresh TMPDIR.
+### P0-1 闭环
+- `audit_summary` 统一状态语义（NOT_RUN / PASS / FAIL / ERROR / SKIPPED），
+  `generate` / `audit run` / `report export` 三处输出一致；整体阻断由退出码 3/4 表达。
+- `report export --verify`：请求了核验却跑不了 → `AuditCriticalError`（退出码 4），
+  不再退化成普通 error 或静默通过。
+- 审批绑定内容指纹（`app/evaluation/human_review.py:content_fingerprint`）：内容或 diff
+  变化 → 旧审批失效，必须重新确认。
+- 导出接口契约固定：`export_resume(db, exports_dir, resume_version_id, approval=…,
+  verification=…, verification_meta=…, tag=…)`，有测试锁签名（禁止 `**kwargs` 掩盖）。
+- HR 评审异常 → `mode=ERROR`，无评分、不伪装通过；参考评审不阻断。
 
-## Phase 3 — Rule Audit & Claim Verifier: DONE
+### P0-2 隐私边界
+- 唯一应用级网络出口是 `app/llm/adapter.py:POST {base}/chat/completions`；
+  `scripts/check_llm.py` 此前用 `urllib` 绕过护栏，现已同口径（local_only 拦截）。
+- `local_only` 违反时抛 `LOCAL_ONLY_VIOLATION`（结构化错误码），且明确区分
+  "本机 loopback / 局域网 / 外部云端"，不再用一句"必须指向本机"糊过去。
+- `check_llm.py` 不再打印 Key 前缀，只报"已配置 + 长度"。
+- 文档区分四层边界：本地存储 / 本机推理 / 云端推理 / Agent 平台推理。
 
-- Added `app/audit/v4_rules.py`: 11 deterministic rules (denied leakage, unknown-as-confirmed, invalid reference, number fabrication, role inflation, skill inflation, phantom project, time conflict, duplicates, structure).
-- Added `app/audit/claim_verifier.py`: whitelisted 5-field context, per-claim SUPPORTED/PARTIALLY_SUPPORTED/UNSUPPORTED/CONTRADICTED with evidence + reason; score-only output rejected; same-model limitation must be recorded.
-- 8 required synthetic cases covered by tests; tests: 128 passed, 0 failed.
+### P1-1 新人体验
+- 新增 `resumeforge doctor`（默认不联网、不显示 Key、结构化 PASS/WARN/FAIL、退出码 0/1）。
+- SKILL.md 增加"首次使用（从零到导出）"与"已有项目继续优化"两条完整路径，
+  以及退出码处置表；命令一致性有测试（`tests/unit/test_skill_doc_consistency.py`）。
+- `scripts/run_tests.sh` 修复 `mktemp` 目标目录不存在的问题（此前静默退化为系统临时目录）。
 
-## Phase 4 — Independent HR Judge & Quality Gate: DONE
+### P1-2 评审能力
+- `JudgeResult` 增加 `mode`（HEURISTIC / LLM_JUDGE / NOT_CONFIGURED / ERROR）与 `mode_reason`；
+  导出详情带出，`decide_quality` 的理由里写明模式。
+- 文档不再把启发式评分说成 LLM 评审。
 
-- Added `app/evaluation/hr_judge.py`: two-field isolated context (JD + resume only), 6 weighted dimensions, schema validation, deterministic ATS override, uncalibrated thresholds, PASS/REVISE/BLOCK.
-- Added `app/evaluation/gates.py`: fact errors cannot be offset by high scores; PASS export requires explicit human approval.
-- Added `app/evaluation/repair_loop.py`: at most 2 repair rounds, full re-evaluation each round, BLOCK skips repair, no forced PASS.
-- Added `app/evaluation/human_review.py`: review package (original, generated, diff, audits, unresolved issues) and explicit approval record.
-- Tests: 138 passed, 0 failed.
+### P1-3 文档一致性
+- 测试数字以 `docs/VALIDATION.md` 为唯一来源（本次 234 passed）。
+- `docs/final_report.md` 标注为历史阶段报告，不再当作当前状态。
+- 打包白名单纳入 `docs/`（VALIDATION 等），排除内部实施报告；实测 120 files / 0 findings / passed。
 
-## Phase 5 — Benchmark, Feedback & Improvement: DONE
+## P2 — 对照实验与评测（2026-12-09）
 
-- Added `app/evaluation/benchmark.py`: BenchmarkCase, three control groups, fact-safety/JD-coverage/cost metrics with N/A when unavailable, blind preference rate.
-- Added `app/evaluation/blind_review.py`: randomized X/Y, anonymization, hidden mapping, ties recorded separately.
-- Added `references/baseline_chatgpt_prompt.md` control prompt.
-- Added `app/feedback/engine.py`: six categories, preference/defect separation, local JSONL, preview → explicit confirmation export with best-effort redaction.
-- Added `app/improvement/pipeline.py`: feedback → badcase → benchmark case → regression skeleton → release gate; no automatic public-skill edits.
-- Tests: 145 passed, 0 failed.
+- 新增 `benchmark/dataset/{dev,holdout}.json`（p2-synthetic-v1，15 case）与 Gold Label 规范。
+- 新增 `app/evaluation/p2_bench.py` + `scripts/p2_benchmark.py`：A/B/C 执行、claim 判定、
+  指标聚合、审计捕获统计、`--rescore`（只重算不重跑）。
+- 真实运行（`deepseek-flash`）：dev + holdout 各一批，共 38 次调用、约 25k token。
+  结果：B 组（普通 AI）Unsupported Rate 0.400（42/105），C 组 0.000（0/51），A 组 0.000（0/52）。
+- 新增确定性审计探针（18 条，零成本）：运营召回 1.000 / 规则命中 1.000 / 干净控制误报 0.000。
+- 实验暴露并修复 4 个产品缺陷：数字粘连、`协助项目经理` 判 lead、R09 不认月度区间、忠实改写被判无引用；
+  A 组 blocking 从 4 个 case 降到 0。
+- 遗留：规则重叠噪声（同一句触发 R05/R06/R07）、C 组省略不利信息（BC-P2-08，OPEN）、
+  真人评审与 Editing Time 未做（UNVERIFIED）。
+- 报告：`docs/benchmark/benchmark_evaluation_report.md`、`docs/portfolio/resumeforge_case_study.md`。
 
-## Phase 6 — Release Package & Final Audit: DONE
+## 仍未接入主流程 / 未验证
 
-- Added V4 CLI (`resumeforge/v4.py`) with JSON schema `rf-v4-cli/1`; V3 dispatch preserved.
-- Added optional document extraction (DOCX/PDF) with loud missing-dependency errors and explicit image/vision fallback; no fake OCR.
-- Added `app/release/security_audit.py`, synthetic release builder, JSON Schemas, synthetic examples, regression test, official packager run.
-- Safety gate: 104 files scanned, 0 findings; explicit grep for real phone/email/keys found 0 matches.
-- Install test: zip extracted to a fresh temp dir; V3 `status` and V4 `judge` both ran; no-network check passed with a blocked socket; zip integrity OK.
-- Full regression: 154 passed, 0 failed, 0 skipped.
-- Package: `dist/resumeforge.zip` (104 files), validated by WorkBuddy's official `package_skill.py`. NOT published.
-
-## Post-Phase 6: real-model integration test (2026-12-08)
-
-User authorized reuse of the existing DeepSeek key from V3's `.env`. Verified against
-DeepSeek official docs the same day: current model IDs are `deepseek-flash` /
-`deepseek-v4-pro` (not `deepseek-chat`); OpenAI-format base URL is `https://api.deepseek.com`;
-`response_format.type` accepts only `text` / `json_object`, NOT `json_schema`.
-
-- Added `RESUMEFORGE_LLM_RESPONSE_FORMAT` (`json_schema` default / `json_object` for DeepSeek):
-  schema is injected into the prompt and output is still forced through Pydantic validation.
-  Mock tests added; 156 passed at that point.
-- Copied V3 keys/endpoints into V4 `.env` (gitignored, never echoed, never packaged):
-  main = `deepseek-flash` @ `api.deepseek.com`; reviewer = `qwen3.8-flash` @ token-plan gateway
-  (cross-vendor, cross-model independent context).
-- `llm-check --role all`: both endpoints OK (main 537 ms, reviewer 2112 ms).
-- End-to-end on synthetic resume/JD: fact extraction (9 facts, 9 auto-admitted),
-  JD parse, gaps, generation (1 round, 0 blocking findings), semantic audit
-  (63 findings, 0 high/critical, passed). 5 live calls, 21,821 tokens, 0 failures.
-- Two real defects found and fixed:
-  1. Markdown headings counted as JD requirements (9 requirements → 3 were headings;
-     gaps produced 3 false positives). Now headings are skipped: 6 requirements, 0 gaps.
-  2. Semantic audit note hard-coded "same model, different session" even with a
-     cross-vendor reviewer. Now derived from actual endpoint/model config.
-- Regression tests added for both. Full suite: **158 passed, 0 failed**.
-
-## Final state
-
-All phases 0–6 complete; real-model integration verified. See `docs/final_report.md`.
-
-## Known issues
-
-- Conversation-history search failed at Phase 0 (tool error `fetch failed`); historical decisions were taken from local PRD/README/SKILL.md instead.
-- Reviewer is cross-vendor (DeepSeek main / Qwen reviewer), but the HR Judge / Benchmark
-  offline paths still use deterministic heuristics unless separately configured with live endpoints.
-- Live semantic audit took ~105 s for 9 claims on the token-plan gateway; full CLI with
-  `--semantic` can exceed a 300 s wrapper timeout. This is latency, not a failure.
-- DOCX/PDF extraction dependencies were not installable in this sandbox; only the
-  explicit missing-dependency error path was verified.
-
-## Wiring pass — doc/implementation alignment (2026-12-08)
-
-Earlier phases added modules that were not on the main path; the README described some of
-them as if they were. This pass closed the gap in code rather than softening the docs.
-
-| Item | Before | After | Evidence |
-|---|---|---|---|
-| Data directory | `<repo>/data` | `~/.resumeforge/data` (RESUMEFORGE_HOME) | `app/core/config.py:_default_data_dir` |
-| Export approval | prompt-level only | engine-enforced `approval` statement | `app/services/exporter.py:_approval_state` |
-| R01–R11 rule auditor | library only | every generate round + export | `app/audit/v4_adapter.py`, `resume_generator.py` |
-| Claim Verifier | library only | `--verify`, blocks on CONTRADICTED/UNSUPPORTED | `app/audit/verifier_llm.py` |
-| Audit findings | single `audit_status` string | `audits` / `audit_findings` rows per run | `app/services/audit_recorder.py` |
-| HR Judge | library only | computed on export, advisory (`judge_blocking=False`) | `app/evaluation/gates.py` |
-| Console script | V3 commands only | dispatches V3 + V4 | `resumeforge/__main__.py:main` |
-
-Still not wired: `evaluation/repair_loop.py` (generator keeps its own 2-round loop),
-`mapping/`, `interview/`, `generation/` CLI entry points.
-
-Full suite after the pass: **165 passed, 0 failed** (`bash scripts/run_tests.sh`).
+- `app/evaluation/repair_loop.py`：通用修复循环框架，生成侧已有等价 2 轮循环，不重复接线。
+- `app/mapping/`、`app/generation/`：有实现与测试，CLI 无对应命令。
+- `hr_judge.py` 的 `model_callable` 分支：`judge` 命令与导出侧都不注入，恒为 HEURISTIC。
+- DOCX/PDF、Windows、真实 HR 校准：未验证（见 VALIDATION 已知限制）。

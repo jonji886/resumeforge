@@ -20,3 +20,13 @@ V4 suggests `src/resumeforge/core|jd|profile|...`. The existing V3 engine uses `
 3. Claim Verifier and HR Reviewer are separate tasks with separate input bundles. HR Reviewer never receives the fact store, generator reasoning, or verifier verdict.
 4. Runtime data lives under `RESUMEFORGE_DATA_DIR` / `RESUMEFORGE_HOME` (default `~/.resumeforge/`), never inside the public skill package.
 5. JD, resume, and user files are untrusted data: read as text, never executed, never treated as instructions.
+
+## Export gate invariants (P0-1)
+
+1. `run_export_checks` re-runs Claim Coverage, Fact Audit and R01–R11 on every export — cached
+   generation-time results are never trusted (C9).
+2. Audit execution state is explicit: `NOT_RUN` / `SKIPPED` / `ERROR` / `PASS` / `FAIL`.
+   Only `PASS` may be described as passed; `ERROR` blocks export.
+3. Approval is bound to `content_fingerprint(resume_version_id, markdown, diff, required_audits)`.
+   Any content change invalidates the previous approval.
+4. No file is written before every gate passes; a blocked export leaves `<data_dir>/exports` untouched.

@@ -29,7 +29,7 @@
 | Rule Auditor R01–R11（幻觉项目、时间冲突、重复段落等） | `app/audit/v4_rules.py` + `app/audit/v4_adapter.py` | 同上 | **是** | 能：CRITICAL/HIGH 计入 blocking |
 | Export Gate（引用/准入/质量决策/锁定字段） | `app/services/exporter.py:run_export_checks` | `audit run`、`report export` | 是 | 能：抛 `AuditCriticalError`，退出码 4 |
 | 人工审批声明（引擎强制） | `app/services/exporter.py` + `app/evaluation/human_review.py` | `report export --approve` | **是** | 能：缺声明退出码 4，无参数可绕过 |
-| Claim Verifier（白名单上下文逐条核验） | `app/audit/claim_verifier.py` + `verifier_llm.py` | `--verify` 参数 | 否（需裁判模型） | 能：CONTRADICTED / UNSUPPORTED 阻断 |
+| Claim Verifier（白名单上下文逐条核验） | `app/audit/claim_verifier.py` + `verifier_llm.py` | `--verify` 参数 | 否（需裁判模型） | 能：CONTRADICTED / UNSUPPORTED 阻断；执行失败（`ERROR`）也阻断 |
 | Semantic Audit（Reviewer 语义审计） | `app/audit/semantic.py` | `--semantic` 参数 | 否（需裁判模型） | **不能**：结果只追加到输出，不改 `audit_status` 与退出码 |
 | HR Judge（6 维打分 + ATS 提取） | `app/evaluation/hr_judge.py` | `report export` 自动算 + `judge` 命令 | 是（只作参考） | **不能**：`judge_blocking=False`，未校准评分不否决导出 |
 | Benchmark / 盲评 / 反馈 / Badcase 门禁 | `app/evaluation/`、`app/feedback/`、`app/improvement/` | 对应 V4 命令，手动 | 否 | 否 |
@@ -41,6 +41,22 @@
 - `hr_judge.py` 的模型分支（`model_callable`）：`judge` 命令与导出侧都不传该参数，因此**恒为离线确定性打分**，不调用任何模型。
 
 准确的说法是：**每份简历都过 Claim Coverage、Fact Audit、R01–R11 三道确定性审计（生成每轮 + 导出重跑），导出另加质量决策与人工审批声明两道门。语义审计、Claim 核验、HR Judge 都是模型侧能力，其中只有 Claim 核验可阻断且需显式开启。**
+
+### 审计状态怎么读（别把"没跑"当"通过"）
+
+`generate` / `audit run` / `report export` 的输出都带 `audit_summary`：
+
+| 字段 | 取值 | 含义 |
+|---|---|---|
+| `claim_coverage` / `fact_audit` / `rules_v4` | `PASS` / `FAIL` | 确定性审计，每次全量重跑，FAIL 阻断 |
+| `claim_verification.status` | `NOT_RUN` | 没加 `--verify`，**不是通过** |
+| | `SKIPPED` | 按明确规则跳过（带 `reason`） |
+| | `ERROR` | 要求跑了但失败（裁判模型未配置/端点异常），**阻断导出** |
+| | `PASS` / `FAIL` | 逐条核验结论，FAIL 阻断 |
+| `human_approval` | `PENDING` / `PASS` | 导出必须显式确认；审批绑定简历内容指纹，内容一变旧审批失效 |
+
+HR Judge 的 `hr_review.mode` 同样是显式值：`HEURISTIC`（默认，Python 规则算分，不调模型）/
+`LLM_JUDGE`（注入了模型评审函数）/ `ERROR`（执行异常，无评分）。
 
 ## 工作原理
 
@@ -81,7 +97,7 @@ python3 -m venv .venv
 
 ### 不配置模型也能跑的命令
 
-`status`、`sources`、`facts list|show|confirm|update|reject|history|affected`、`gaps`、`interview build|next|answer|progress`、`judge`、`benchmark-add`、`benchmark-metrics`、`blind-prepare`、`blind-review`、`feedback-export-preview`、`feedback-export-confirm`、`badcase-gate`。
+`status`、`doctor`、`sources`、`facts list|show|confirm|update|reject|history|affected`、`gaps`、`interview build|next|answer|progress`、`judge`、`benchmark-add`、`benchmark-metrics`、`blind-prepare`、`blind-review`、`feedback-export-preview`、`feedback-export-confirm`、`badcase-gate`。
 
 `audit run` 与 `report export` 的确定性审计不调模型（加 `--semantic` 或 `--verify` 才需要裁判模型），但需要已存在的 `resume_version_id`；而生成简历必须调主模型，所以纯离线只能跑到"事实库"这一步，出不了简历版本。
 
@@ -115,6 +131,7 @@ V3 引擎命令：
 | 命令 | 参数 | 说明 |
 |---|---|---|
 | `status` | `[--project NAME]` | 事实状态统计、材料清单、最近简历版本、`blockers` |
+| `doctor` | `[--check-model]` | 环境体检：Python/依赖/配置/数据目录/数据库/端点/Reviewer/导出目录/可选解析依赖；默认不联网、不显示 Key，有 `FAIL` 时退出码 1 |
 | `sources` | `[--project NAME]` | 已导入简历与 JD 清单（含 `created_at`） |
 | `analyze-resume` | `[path] [--text] [--source-id]` | 路径与 `--text` 二选一；同内容重跑返回 `unchanged`，不重复入库 |
 | `analyze-jd` | `[path] [--text] [--jd-id]` | 同上，按内容哈希幂等 |
@@ -239,16 +256,30 @@ cp .env.example .env
 
 服务商是否留存、是否用于训练，由其政策决定，ResumeForge 不控制也不做过滤。敏感材料请用自建或本机模型。
 
-`RESUMEFORGE_LOCAL_ONLY=true` 校验目标 `base_url` 的 hostname 必须是 `localhost` / `127.0.0.1` / `::1` / `0.0.0.0`。这是防误配的护栏，不是网络隔离：指向本机反向代理、再由代理转发到云端，这道检查拦不住。
+`RESUMEFORGE_LOCAL_ONLY=true` 校验目标 `base_url` 的 hostname 必须是 `localhost` / `127.0.0.1` / `::1` / `0.0.0.0`，违反时抛 `LOCAL_ONLY_VIOLATION` 并在**发请求前**中止。两点必须说清：
 
-API Key 只从环境变量或 `.env` 读取，代码里没有硬编码；`.gitignore` 排除 `.env` 与 `*.key`。
+- **局域网不算本机**：`192.168.x` / `10.x` / `172.16–31.x` 指向另一台机器，仍属于"材料发出本机以外"，会被拒绝；要用局域网自建推理就显式设 `false`。
+- **这是防误配护栏，不是网络隔离**：指向本机反向代理、再由代理转发到云端，这道检查拦不住。
+
+API Key 只从环境变量或 `.env` 读取，代码里没有硬编码；`.gitignore` 排除 `.env` 与 `*.key`。`llm-check` 与 `doctor` 只报告"是否配置 + 长度"，不打印任何片段。
+
+### D. Agent 平台推理（本 Skill 管不到）
+
+ResumeForge 通常跑在 Agent 平台（WorkBuddy / Codex 等）里：
+
+- `RESUMEFORGE_LOCAL_ONLY` 只能约束 **ResumeForge 自己**发出的模型请求。
+- 它约束不了平台自身的对话模型——用户把简历贴进对话，那段内容由平台模型按平台策略处理。
+- 用户在别处配置的第三方服务（网盘、笔记、连接器）同理，不在本项目控制范围。
+
+所以准确的产品描述是：**Local-first storage, optional cloud inference with explicit user configuration**，不宣称 "no data upload"，也不宣称 "fully offline"。
 
 ### C. Skill 发布与个人数据隔离
 
 打包走 `scripts/build_release.py`，**白名单复制**，不是全量拷贝：
 
-- 目录：`app/`、`resumeforge/`、`references/`、`schemas/`、`examples/`
+- 目录：`app/`、`resumeforge/`、`references/`、`schemas/`、`examples/`、`docs/`
 - 文件：`SKILL.md`、`README.md`、`CHANGELOG.md`、`requirements.txt`、`requirements-optional.txt`、`pyproject.toml`、`scripts/export_schemas.py`、`scripts/run_tests.sh`
+- 排除：内部实施报告（`docs/IMPLEMENTATION_REPORT_*.md`，含本机绝对路径）
 - 排除：`__pycache__`、`.pytest_cache`、`.venv`、`data`、`.tmp`、`*.pyc`、`*.key`、`.env`
 
 打包后立即跑 `app/release/security_audit.py` 扫描密钥、手机号、邮箱、私有 benchmark 标记、危险执行调用，出现 HIGH 直接退出码 1。
@@ -338,6 +369,22 @@ scripts/                 build_release.py / check_llm.py / export_schemas.py / r
 tests/                   unit / integration / regression，全部合成数据
 ```
 
+## 评测（Benchmark，P2）
+
+```bash
+.venv/bin/python scripts/p2_benchmark.py --audit-probes benchmark/audit_probes.json         # 审计探针（确定性，零成本）
+.venv/bin/python scripts/p2_benchmark.py --dataset benchmark/dataset/dev.json                # 骨架验证（mock，零成本）
+.venv/bin/python scripts/p2_benchmark.py --live --dataset benchmark/dataset/dev.json         # 真实模型（产生费用）
+.venv/bin/python scripts/p2_benchmark.py --rescore <run_dir>                                 # 只重算口径，不重跑模型
+```
+
+- 数据：`benchmark/dataset/{dev,holdout}.json`（15 个合成 case，人工 Gold Label）；holdout 只用于最终报告。
+- 三组：A 原始简历 / B 普通 AI（`references/baseline_chatgpt_prompt.md`）/ C ResumeForge 全链路。
+- 结果与局限：`docs/benchmark/benchmark_evaluation_report.md`；实验设计：`docs/benchmark/benchmark_experiment_spec.md`；
+  Badcase 台账：`docs/benchmark/badcase_log.md`；演示：`docs/benchmark/demo_walkthrough.md`；
+  作品集视角：`docs/portfolio/resumeforge_case_study.md`。
+- Mock 与 live 在 `manifest.json.mode` 里区分；mock 结果不得写成效果结论。
+
 ## 开发与测试
 
 ```bash
@@ -351,6 +398,8 @@ bash scripts/run_tests.sh
 ```
 
 约定：测试不调用真实模型（依赖模型的代码用 fake/stub 注入），不使用真实简历、真实 JD、真实反馈。详见 `docs/testing_strategy.md`。
+
+**测试数字的唯一来源是 `docs/VALIDATION.md`**（由实际执行得出，当前 221 passed / 0 failed / 0 skipped）；任何报告里的历史数字都不代表当前状态。真实模型验证（`llm-check`、`check_strict_schema_live.py`）需手动执行并自行承担费用，未执行即不得声称已验证。
 
 其他文档：`docs/architecture.md`、`docs/data_model.md`、`docs/workflow.md`、`docs/evaluation_spec.md`、`docs/privacy_spec.md`、`docs/implementation_status.md`、`references/audit_rules.md`、`CHANGELOG.md`。
 

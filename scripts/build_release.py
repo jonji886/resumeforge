@@ -13,10 +13,12 @@ sys.path.insert(0, str(ROOT))
 from app.release.security_audit import audit_package  # noqa: E402
 
 OUT = ROOT / "dist" / "resumeforge"
-DIRS = ("app", "resumeforge", "references", "schemas", "examples")
+DIRS = ("app", "resumeforge", "references", "schemas", "examples", "docs", "benchmark")
 FILES = ("SKILL.md", "README.md", "CHANGELOG.md", "requirements.txt",
          "requirements-optional.txt", "pyproject.toml")
-IGNORED = {"__pycache__", ".pytest_cache", ".venv", "data", ".tmp"}
+IGNORED = {"__pycache__", ".pytest_cache", ".venv", "data", ".tmp", "runs"}
+# 内部实施报告不进公开包（含本机绝对路径）
+SKIP_DOCS = {"IMPLEMENTATION_REPORT_2026-12-09.md", "P2_IMPLEMENTATION_REPORT.md"}
 
 
 def copy_tree(source: Path, target: Path) -> None:
@@ -42,9 +44,14 @@ def main() -> None:
         copy_tree(ROOT / name, OUT / name)
     for name in FILES:
         shutil.copy2(ROOT / name, OUT / name)
-    (OUT / "scripts").mkdir()
-    for name in ("export_schemas.py", "run_tests.sh"):
-        shutil.copy2(ROOT / "scripts" / name, OUT / "scripts" / name)
+    for skipped in SKIP_DOCS:
+        target = OUT / "docs" / skipped
+        if target.exists():
+            target.unlink()
+    for name in ("export_schemas.py", "run_tests.sh", "p2_benchmark.py"):
+        target = OUT / "scripts" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(ROOT / "scripts" / name, target)
 
     report = audit_package(OUT)
     report_path = ROOT / "dist" / "security_audit.json"

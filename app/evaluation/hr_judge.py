@@ -23,6 +23,8 @@ DIMENSIONS = {
 }
 Verdict = Literal["PASS", "REVISE", "BLOCK"]
 Severity = Literal["LOW", "MEDIUM", "HIGH", "CRITICAL"]
+# 评审模式必须可区分：离线启发式 ≠ 真实 LLM 评审（P1-2）。
+JudgeMode = Literal["HEURISTIC", "LLM_JUDGE", "NOT_CONFIGURED", "ERROR"]
 
 
 class JudgeThresholds(BaseModel):
@@ -51,6 +53,10 @@ class JudgeResult(BaseModel):
     context_fields: list[str]
     model_note: str
     ats: dict
+    # 评审模式：HEURISTIC（本地规则）/ LLM_JUDGE（真实模型评审）/
+    # NOT_CONFIGURED（无可用评审器）/ ERROR（执行失败）。默认 HEURISTIC。
+    mode: JudgeMode = "HEURISTIC"
+    mode_reason: str = ""
 
     @model_validator(mode="after")
     def _consistent(self) -> "JudgeResult":
@@ -112,11 +118,16 @@ def judge_resume(
     if model_callable is None:
         raw = deterministic_judge(jd_text, resume_text, ats_result)
         model_note = "离线确定性兜底评审，不是 LLM HR 评审，不得作为已校准 HR 结论"
+        mode: JudgeMode = "HEURISTIC"
+        mode_reason = ("评分由 Python 规则计算（词面覆盖/ATS 提取/长度），"
+                       "未调用任何模型；不代表真实 HR 判断")
     else:
         raw = model_callable(dict(context))
         if not isinstance(raw, dict):
             raise ValueError("HR Judge 输出必须是对象")
         model_note = "模型评审；若与生成模型同源，仅为独立上下文，无法消除共同偏差"
+        mode = "LLM_JUDGE"
+        mode_reason = "由注入的模型评审函数打分；是否独立取决于该端点的实际配置"
 
     scores = dict(raw.get("scores", {}))
     if "ATS Readability" in scores:
@@ -143,5 +154,5 @@ def judge_resume(
     return JudgeResult(
         scores=scores, reasons=reasons, weighted_total=weighted, findings=findings,
         verdict=verdict, thresholds=limits, context_fields=list(context),
-        model_note=model_note, ats=ats_result,
+        model_note=model_note, ats=ats_result, mode=mode, mode_reason=mode_reason,
     )

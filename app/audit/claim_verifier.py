@@ -14,6 +14,9 @@ from pydantic import BaseModel, Field
 
 Verdict = Literal["SUPPORTED", "PARTIALLY_SUPPORTED", "UNSUPPORTED", "CONTRADICTED"]
 
+# 审计执行状态：必须能把"没跑"和"跑了通过"区分开，否则未执行会被读成 PASS。
+AuditStatus = Literal["NOT_RUN", "PASS", "FAIL", "ERROR", "SKIPPED"]
+
 BUNDLE_FIELDS = (
     "original_resume", "confirmed_facts", "user_answers", "claim_map", "final_resume",
 )
@@ -117,4 +120,42 @@ def verification_gate(report: VerificationReport) -> dict:
         "contradicted": contradicted,
         "unsupported": unsupported,
         "partially_supported": partial,
+    }
+
+
+def verification_status(
+    report: VerificationReport | None = None,
+    *,
+    requested: bool = False,
+    error: str | None = None,
+    skip_reason: str = "",
+) -> dict:
+    """统一审计状态语义（P0-1）。
+
+    - requested=False  → NOT_RUN（没有要求执行）
+    - requested=True + error → ERROR（执行异常，绝不等于通过）
+    - requested=True + report → FAIL（存在 CONTRADICTED/UNSUPPORTED）或 PASS
+    - requested=True + report=None + skip_reason → SKIPPED（按规则跳过，须带原因）
+
+    返回结构固定为 {status, reason, blocked}，供 CLI/导出/落库共用同一口径。
+    """
+    if error is not None:
+        return {"status": "ERROR", "reason": error, "blocked": True}
+    if report is not None:
+        gate = verification_gate(report)
+        return {
+            "status": "FAIL" if gate["blocked"] else "PASS",
+            "reason": (
+                "存在 CONTRADICTED/UNSUPPORTED 陈述"
+                if gate["blocked"] else "逐条核验未发现矛盾或无依据陈述"
+            ),
+            "blocked": gate["blocked"],
+            "gate": gate,
+        }
+    if requested and skip_reason:
+        return {"status": "SKIPPED", "reason": skip_reason, "blocked": False}
+    return {
+        "status": "NOT_RUN",
+        "reason": "未请求逐条 Claim 核验（可选审计，需配置独立裁判模型）",
+        "blocked": False,
     }

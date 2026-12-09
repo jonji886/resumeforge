@@ -227,6 +227,30 @@ def _run_verification(db, settings, resume, args) -> Any:
     return audit_resume_version(db, resume, settings, run_id=f"verify_{resume.resume_version_id}")
 
 
+def _verification_state(db, settings, resume, requested: bool):
+    """统一返回 (report, state)：未请求=NOT_RUN，执行失败=ERROR（阻断，不是通过）。"""
+    from app.audit.claim_verifier import verification_status
+    from app.core.errors import MODEL_UNAVAILABLE
+
+    if not requested:
+        return None, verification_status()
+    if not settings.reviewer_configured:
+        return None, {
+            "status": "ERROR",
+            "reason": "裁判模型未配置（需要 RESUMEFORGE_REVIEWER_LLM_* 三项），"
+                      "Claim 核验无法执行；不等同于核验通过",
+            "blocked": True,
+            "code": MODEL_UNAVAILABLE,
+        }
+    try:
+        report = _run_verification(db, settings, resume, None)
+    except ResumeForgeError as error:
+        return None, verification_status(
+            None, requested=True, error=f"{error.code}: {error.message}"
+        )
+    return report, verification_status(report)
+
+
 def _audit_results(db, resume, details: dict, tag: str) -> list:
     """把 run_export_checks 的 details 转成可落库的 AuditResult 列表。"""
     from app.audit.claim_verifier import VerificationReport
@@ -381,11 +405,165 @@ def build_parser() -> argparse.ArgumentParser:
 
     ping = subparsers.add_parser("llm-check", help="自检主模型与裁判模型端点是否可用")
     ping.add_argument("--role", choices=["main", "reviewer", "all"], default="all")
+
+    doctor = subparsers.add_parser(
+        "doctor", help="环境自检：Python/依赖/配置/数据库/端点/导出目录（默认不联网、不显示密钥）")
+    doctor.add_argument("--check-model", action="store_true",
+                        help="额外做一次真实模型连通性探测（会产生费用，默认关闭）")
     return parser
+
+
+def _doctor(args) -> int:
+    """环境体检（P1-1）：默认不发送任何简历/JD，不打印密钥，只做本地检查。
+
+    退出码：0 = READY / READY_WITH_WARNINGS；1 = 存在 FAIL（NOT_READY）。
+    """
+    import importlib.util
+    import tempfile
+
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, status: str, detail: str) -> None:
+        checks.append({"check": name, "status": status, "detail": detail})
+
+    # 1. Python
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    add("Python", "PASS" if sys.version_info >= (3, 11) else "FAIL",
+        f"{version}（要求 >= 3.11）")
+
+    # 2. 必需依赖
+    missing = [name for name in ("pydantic", "pydantic_settings", "httpx")
+               if importlib.util.find_spec(name) is None]
+    add("Dependencies", "FAIL" if missing else "PASS",
+        f"缺少：{', '.join(missing)}（pip install -r requirements.txt）" if missing
+        else "pydantic / pydantic-settings / httpx 均已安装")
+
+    # 3. 配置文件
+    from app.core.config import PROJECT_ROOT
+
+    env_file = PROJECT_ROOT / ".env"
+    add("Config File", "PASS" if env_file.exists() else "WARN",
+        str(env_file) if env_file.exists()
+        else "未找到 .env（若用环境变量配置可忽略；可 cp .env.example .env）")
+
+    # 4. Settings 本身能否解析
+    try:
+        from app.core.config import get_settings
+
+        get_settings.cache_clear()
+        settings = get_settings()
+    except Exception as error:  # noqa: BLE001
+        add("Settings", "FAIL", f"配置无法解析：{type(error).__name__}: {error}")
+        return _emit_doctor(checks)
+    add("Settings", "PASS", f"data_dir={settings.data_dir}")
+
+    # 5. 数据目录可写
+    data_dir = settings.data_dir
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=data_dir, prefix=".doctor-", delete=True):
+            pass
+        add("Data Directory", "PASS", f"{data_dir} 可读写")
+    except OSError as error:
+        add("Data Directory", "FAIL", f"{data_dir} 不可写：{error}")
+
+    # 6. 数据库
+    try:
+        db = Database(settings.resolved_db_path)
+        db.initialize()
+        with db.connection() as connection:
+            tables = connection.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
+            ).fetchone()[0]
+        add("Database", "PASS", f"{settings.resolved_db_path}（{tables} 张表）")
+    except Exception as error:  # noqa: BLE001
+        add("Database", "FAIL", f"{settings.resolved_db_path} 不可用：{type(error).__name__}: {error}")
+
+    # 7. 主模型端点（不显示 Key）
+    endpoint_ok = bool(settings.llm_base_url and settings.llm_api_key and settings.llm_model)
+    add("Model Endpoint", "PASS" if endpoint_ok else "WARN",
+        f"{settings.llm_base_url} · {settings.llm_model}"
+        + ("" if settings.llm_api_key else " · API Key 未配置")
+        if settings.llm_base_url else "未配置 RESUMEFORGE_LLM_BASE_URL（analyze-resume / resume generate 无法运行）")
+    add("API Key", "PASS" if settings.llm_api_key else "WARN",
+        "已配置（内容不显示）" if settings.llm_api_key else "未配置")
+
+    # 8. 裁判模型
+    add("Reviewer", "PASS" if settings.reviewer_configured else "WARN",
+        f"{settings.reviewer_llm_base_url} · {settings.reviewer_llm_model}"
+        if settings.reviewer_configured
+        else "未配置（--semantic / --verify 不可用；确定性审计不受影响）")
+
+    # 9. 本地模式
+    if settings.local_only:
+        add("Local Only", "PASS", "已开启：模型请求只允许本机 loopback 端点")
+    else:
+        add("Local Only", "WARN",
+            "未开启：若使用云端模型，与本机模型的材料离开本机，属预期行为")
+
+    # 10. 导出目录
+    exports = settings.data_dir / "exports"
+    try:
+        exports.mkdir(parents=True, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=exports, prefix=".doctor-", delete=True):
+            pass
+        add("Export Directory", "PASS", f"{exports} 可写")
+    except OSError as error:
+        add("Export Directory", "FAIL", f"{exports} 不可写：{error}")
+
+    # 11. 可选解析依赖
+    optional = {name: importlib.util.find_spec(module) is not None
+                for name, module in (("pypdf", "pypdf"), ("python-docx", "docx"))}
+    installed = [name for name, ok in optional.items() if ok]
+    add("Optional Parsers", "PASS" if installed else "WARN",
+        f"已安装：{', '.join(installed)}（支持 PDF/DOCX 输入）" if installed
+        else "未安装 pypdf / python-docx（DOCX/PDF 输入不可用，请转 Markdown/TXT）")
+
+    # 12. 可选：真实连通性探测（会花钱，默认关闭）
+    if getattr(args, "check_model", False):
+        if not endpoint_ok:
+            add("Model Connectivity", "WARN", "端点未配置，跳过探测")
+        else:
+            from app.llm.schemas.health import HealthPing
+
+            try:
+                adapter = LLMAdapter(settings=settings)
+                adapter.generate("只回 JSON：{\"ok\": true, \"note\": \"pong\"}",
+                                 HealthPing, temperature=0, max_retries=0,
+                                 step_id="doctor_check_model")
+                add("Model Connectivity", "PASS",
+                    f"{adapter.base_url} · {adapter.model} 响应正常")
+            except ResumeForgeError as error:
+                add("Model Connectivity", "FAIL", f"{error.code}: {error.message}")
+
+    return _emit_doctor(checks)
+
+
+def _emit_doctor(checks: list[dict[str, Any]]) -> int:
+    statuses = {item["status"] for item in checks}
+    result = ("NOT_READY" if "FAIL" in statuses
+              else "READY_WITH_WARNINGS" if "WARN" in statuses else "READY")
+    _emit({
+        "status": result.lower(),
+        "result": result,
+        "checks": checks,
+        "counts": {level: sum(1 for item in checks if item["status"] == level)
+                   for level in ("PASS", "WARN", "FAIL")},
+        "note": "doctor 默认不发送简历/JD、不显示密钥；--check-model 才做一次真实请求。",
+    })
+    return 1 if "FAIL" in statuses else 0
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    # doctor 必须在建库/建目录之前跑：环境本身坏了也要能体检并给出可读结果。
+    if args.command == "doctor":
+        try:
+            return _doctor(args)
+        except Exception as error:  # noqa: BLE001
+            _emit({"status": "error", "code": "INTERNAL_ERROR",
+                   "message": f"{type(error).__name__}: {error}"})
+            return 1
     settings = get_settings()
     settings.ensure_dirs()
     db = Database(settings.resolved_db_path)
@@ -930,6 +1108,17 @@ def main(argv: list[str] | None = None) -> int:
                 "rules_v4_passed": outcome.rules_v4_passed,
                 "budget_exhausted": outcome.budget_exhausted,
                 "blocking_findings": outcome.blocking_findings,
+                "audit_summary": {
+                    "claim_coverage": "PASS" if outcome.claim_coverage_passed else "FAIL",
+                    "fact_audit": "PASS" if outcome.fact_audit_passed else "FAIL",
+                    "rules_v4": "PASS" if outcome.rules_v4_passed else "FAIL",
+                    # 生成阶段不跑 Claim 核验与 HR 评审：如实标 NOT_RUN，禁止说成通过。
+                    "claim_verification": {
+                        "status": "NOT_RUN",
+                        "reason": "生成阶段不执行逐条核验；导出时可加 --verify（需裁判模型）",
+                        "blocked": False,
+                    },
+                },
                 "bullets": [
                     {
                         "bullet_id": bullet.bullet_id,
@@ -955,8 +1144,12 @@ def main(argv: list[str] | None = None) -> int:
             resume = ResumeRepository(db).get(args.resume_version_id)
             if resume is None:
                 raise ResumeForgeError("INVALID_RESUME", f"简历版本 {args.resume_version_id} 不存在")
-            verification = _run_verification(db, settings, resume, args) if getattr(args, "verify", False) else None
-            blocking, gate_failures, details = run_export_checks(db, resume, verification)
+            verification, v_state = _verification_state(
+                db, settings, resume, getattr(args, "verify", False)
+            )
+            blocking, gate_failures, details = run_export_checks(
+                db, resume, verification, v_state
+            )
             tag = f"AUDIT{_new_id('R')[-4:]}"
             stored = persist(db, _audit_results(db, resume, details, tag), tag=tag)
             payload = {
@@ -964,9 +1157,11 @@ def main(argv: list[str] | None = None) -> int:
                 "passed": not gate_failures,
                 "gate_failures": gate_failures,
                 "blocking_findings": blocking,
+                "audit_summary": details["audit_summary"],
                 "audits": details,
                 "audit_records": stored,
-                "note": "审计结果已落库并与该简历版本绑定；audits 表保留历史。",
+                "note": "审计结果已落库并与该简历版本绑定；audits 表保留历史。"
+                        "claim_verification 的 NOT_RUN / SKIPPED / ERROR 均不等于通过。",
             }
             if args.semantic:
                 semantic = _run_semantic(
@@ -978,21 +1173,34 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if not gate_failures else 3
 
         if args.command == "report" and args.report_action == "export":
+            from app.audit.claim_verifier import verification_status
             from app.services.exporter import export_resume
+            from app.storage.repositories.resume_repo import ResumeRepository
 
-            verification = None
+            verification, v_state = None, None
             if getattr(args, "verify", False):
-                from app.storage.repositories.resume_repo import ResumeRepository
-
                 resume = ResumeRepository(db).get(args.resume_version_id)
                 if resume is None:
                     raise ResumeForgeError("INVALID_RESUME",
                                            f"简历版本 {args.resume_version_id} 不存在")
-                verification = _run_verification(db, settings, resume, args)
+                verification, v_state = _verification_state(db, settings, resume, True)
+                if v_state.get("status") == "ERROR":
+                    # 请求了核验却跑不了：阻断导出并给出明确原因，不当作通过。
+                    raise AuditCriticalError(
+                        [{
+                            "gate": "claim_verification_error",
+                            "detail": v_state["reason"],
+                        }],
+                        extra={"claim_verification": v_state},
+                        message="Claim 核验执行失败，禁止导出",
+                    )
+            else:
+                v_state = verification_status()
 
             _emit(export_resume(
                 db, settings.data_dir / "exports", args.resume_version_id,
                 approval=args.approve, verification=verification,
+                verification_meta=v_state,
             ))
             return 0
 

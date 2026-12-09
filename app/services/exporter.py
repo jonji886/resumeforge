@@ -5,9 +5,11 @@
 1. 引用与准入：每条 Claim 引用的 fact_id+version 存在，状态允许进正式简历；
 2. Claim Coverage + Fact Audit：拆解失真、数字无来源、职责拔高；
 3. V4 规则审计 R01–R11（纯确定性）：否认事实泄漏、幻觉项目、时间冲突、重复段落；
-4. 可选 Claim 核验（--verify）：CONTRADICTED / UNSUPPORTED 阻断；
+4. 可选 Claim 核验（--verify）：CONTRADICTED / UNSUPPORTED 阻断；未执行记
+   NOT_RUN、执行失败记 ERROR（并阻断），绝不把"没跑"说成通过；
 5. 锁定字段未被改写（联系方式/基本信息）；
-6. 人工审批声明：引擎强制，不给 `approval` 就出不去。
+6. 人工审批声明：引擎强制，不给 `approval` 就出不去；审批绑定内容指纹，
+   内容一变旧审批立即失效。
 
 HR Judge 只产出参考评分，不参与阻断（judge_blocking=False）：未校准的启发式
 打分不能否决事实正确的简历。
@@ -22,6 +24,7 @@ import re
 from pathlib import Path
 from typing import Any
 
+from app.audit.claim_verifier import verification_status
 from app.audit.claim_coverage import audit_claim_coverage
 from app.audit.fact_audit import audit_facts
 from app.audit.v4_adapter import audit_version
@@ -34,8 +37,12 @@ from app.domain.claims import ResumeVersion
 from app.domain.facts import ADMISSIBLE_STATUSES, Fact
 from app.evaluation.gates import decide_quality
 from app.evaluation.hr_judge import JudgeResult, judge_resume
-from app.evaluation.human_review import build_review_package, has_approval, record_approval
-from app.services.audit_recorder import from_coverage, from_fact, from_rules, persist
+from app.evaluation.human_review import (
+    approval_state, build_review_package, content_fingerprint, record_approval,
+)
+from app.services.audit_recorder import (
+    from_coverage, from_fact, from_rules, from_verification, persist,
+)
 from app.services.fact_manager import FactManager
 from app.services.resume_generator import extract_locked_fields
 from app.storage.database import Database
@@ -80,25 +87,41 @@ def _source_text(db: Database, facts_by_ref: dict[tuple[str, int], Fact]) -> str
 
 
 def _hr_review(db: Database, resume: ResumeVersion) -> dict[str, Any]:
-    """离线确定性 HR 参考评分：不调模型，只作参考分，不参与阻断。"""
+    """离线确定性 HR 参考评分：不调模型，只作参考分，不参与阻断。
+
+    评审器执行异常时如实返回 mode=ERROR，不伪造评分（P1-2）。
+    """
     jd = SourceRepository(db).get_jd(resume.target_jd_id)
     jd_text = jd.raw_text if jd is not None else ""
     resume_text = "\n".join(bullet.text for bullet in resume.bullets)
-    return judge_resume(jd_text, resume_text).model_dump()
+    try:
+        return judge_resume(jd_text, resume_text).model_dump()
+    except Exception as error:  # noqa: BLE001 - 评审异常不得阻断事实正确的简历
+        return {
+            "mode": "ERROR",
+            "mode_reason": f"{type(error).__name__}: {error}",
+            "note": "HR 评审执行异常；未产生任何评分，不等同于通过",
+        }
 
 
 def run_export_checks(
     db: Database,
     resume: ResumeVersion,
     verification: Any = None,
+    verification_meta: dict[str, Any] | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
-    """返回 (blocking_findings, gate_failures, audit_details)。gate_failures 非空即阻断。"""
+    """返回 (blocking_findings, gate_failures, audit_details)。gate_failures 非空即阻断。
+
+    `verification_meta` 是 Claim 核验的执行状态（NOT_RUN/PASS/FAIL/ERROR/SKIPPED）。
+    未传时按 verification 是否存在推导，绝不把"没跑"记成 PASS。
+    """
     facts_by_ref, invalid_versions, inadmissible = _collect_facts(db, resume)
     claim_report = audit_claim_coverage(resume, facts_by_ref)
     fact_report = audit_facts(resume, facts_by_ref)
     rules_report: AuditReport = audit_version(
         resume, facts_by_ref, original_text=_source_text(db, facts_by_ref)
     )
+    v_state = verification_meta or verification_status(verification)
 
     gate_failures: list[dict[str, Any]] = []
     if invalid_versions:
@@ -110,6 +133,14 @@ def run_export_checks(
         gate_failures.append({
             "gate": "facts_admissible",
             "detail": f"以下事实未确认，禁止进入正式简历（C2）：{sorted(set(inadmissible))}",
+        })
+    if v_state.get("status") == "ERROR":
+        gate_failures.append({
+            "gate": "claim_verification_error",
+            "detail": (
+                "Claim 核验已请求但执行失败（不等于通过）："
+                + str(v_state.get("reason", ""))
+            ),
         })
 
     blocking_findings = [
@@ -142,12 +173,19 @@ def run_export_checks(
 
     # 质量决策：事实/核验阻断生效，HR Judge 只作参考（judge_blocking=False）。
     hr_review = _hr_review(db, resume)
+    judge_result: JudgeResult | None = None
+    judge_error: str | None = None
+    if hr_review.get("mode") == "ERROR":
+        judge_error = hr_review.get("mode_reason", "HR 评审执行异常")
+    else:
+        judge_result = JudgeResult.model_validate(hr_review)
     decision = decide_quality(
-        JudgeResult.model_validate(hr_review),
+        judge_result,
         fact_audit=rules_report,
         verification=verification,
         human_approved=False,
         judge_blocking=False,
+        judge_error=judge_error,
     )
     if decision.verdict != "PASS":
         gate_failures.append({
@@ -161,6 +199,15 @@ def run_export_checks(
         "rules_v4": rules_report.model_dump(),
         "hr_review": hr_review,
         "quality_decision": decision.model_dump(),
+        # 三项必需审计的通过状态 + 可选审计的执行状态：Skill 层按此如实转述，
+        # 不得把 NOT_RUN / SKIPPED / ERROR 说成通过（P0-1）。
+        "audit_summary": {
+            "claim_coverage": "PASS" if claim_report.passed else "FAIL",
+            "fact_audit": "PASS" if fact_report.passed else "FAIL",
+            "rules_v4": "PASS" if not rules_report.blocked else "FAIL",
+            "claim_verification": v_state,
+            "human_approval": "PENDING",
+        },
     }
     if verification is not None:
         details["claim_verification"] = (
@@ -169,23 +216,35 @@ def run_export_checks(
     return blocking_findings, gate_failures, details
 
 
-def _approval_state(resume_version_id: str, approval: str | None) -> dict[str, Any]:
-    """审批状态：显式声明优先，其次沿用该版本既有的审批记录。"""
+def _approval_state(resume_version_id: str, approval: str | None,
+                    fingerprint: str) -> dict[str, Any]:
+    """审批状态：显式声明优先，其次沿用该版本既有的**内容一致**审批记录。"""
     if approval is not None:
         try:
-            record = record_approval(resume_version_id, approval)
+            record = record_approval(resume_version_id, approval, fingerprint)
         except ValueError as error:
             return {"approved": False, "source": "statement", "reason": str(error)}
         return {
             "approved": True, "source": "statement",
             "statement": record["statement"], "approved_at": record["approved_at"],
+            "content_sha256": fingerprint, "fingerprint_checked": True,
+            "reason": "用户本次明确确认；审批已绑定当前简历内容指纹",
         }
-    if has_approval(resume_version_id):
+    state = approval_state(resume_version_id, fingerprint)
+    if state["approved"]:
+        record = state.get("record") or {}
         return {
-            "approved": True, "source": "record",
-            "reason": "沿用该版本既有审批记录（版本内容不可变，审计每次重跑）",
+            "approved": True,
+            "source": "record",
+            "statement": record.get("statement"),
+            "approved_at": record.get("approved_at"),
+            "fingerprint_checked": state.get("fingerprint_checked", False),
+            "reason": state["reason"],
         }
-    return {"approved": False, "source": "none", "reason": "缺少人工审批声明"}
+    return {
+        "approved": False, "source": "record" if state.get("record") else "none",
+        "reason": state["reason"],
+    }
 
 
 def _review_package(
@@ -199,7 +258,10 @@ def _review_package(
         generated_resume=markdown[:_PREVIEW_LIMIT],
         diff=diff[:_PREVIEW_LIMIT],
         fact_audit=details.get("fact_audit", {}),
-        claim_verification=details.get("claim_verification", {}),
+        claim_verification={
+            "status": details.get("audit_summary", {}).get("claim_verification", {}),
+            "report": details.get("claim_verification", {}),
+        },
         hr_review=details.get("hr_review", {}),
         unresolved_issues=details.get("quality_decision", {}).get("unresolved_issues", []),
     )
@@ -217,21 +279,38 @@ def export_resume(
     resume_version_id: str,
     approval: str | None = None,
     verification: Any = None,
+    verification_meta: dict[str, Any] | None = None,
     tag: str = "EXPORT",
 ) -> dict[str, Any]:
     resume = ResumeRepository(db).get(resume_version_id)
     if resume is None:
         raise ResumeForgeError(SCHEMA_ERROR, f"简历版本 {resume_version_id} 不存在")
 
-    blocking, gate_failures, details = run_export_checks(db, resume, verification)
+    blocking, gate_failures, details = run_export_checks(
+        db, resume, verification, verification_meta
+    )
     stored = persist(db, [
         from_coverage(resume_version_id, CoverageReport.model_validate(details["claim_coverage"]), tag),
         from_fact(resume_version_id, AuditResult.model_validate(details["fact_audit"]), tag),
         from_rules(resume_version_id, AuditReport.model_validate(details["rules_v4"]), tag),
+        # 真的跑了 Claim 核验就必须留痕；NOT_RUN 不伪造一条"审计记录"，
+        # 其状态已在 audit_summary 与导出 JSON 里。
+        (from_verification(resume_version_id, verification, tag)
+         if verification is not None else None),
     ], tag=tag)
     details["audit_records"] = stored
 
     markdown = render_markdown(db, resume)
+    # F10.1：最终确认必须含"与原始简历的修改对比"。确定性 difflib，不经 LLM。
+    diff_text = _diff_against_source(db, resume, markdown)
+    # 审批绑定内容指纹：版本 id + 生成文本 + diff + 三项必需审计的通过状态。
+    fingerprint = content_fingerprint(
+        resume_version_id, markdown, diff_text,
+        {"required_audits": {
+            key: value for key, value in details["audit_summary"].items()
+            if key != "human_approval"
+        }},
+    )
 
     if gate_failures:
         raise AuditCriticalError(
@@ -239,7 +318,7 @@ def export_resume(
             extra={"audits": details, "blocking_findings": blocking},
         )
 
-    state = _approval_state(resume_version_id, approval)
+    state = _approval_state(resume_version_id, approval, fingerprint)
     if not state["approved"]:
         raise AuditCriticalError(
             [{
@@ -260,12 +339,10 @@ def export_resume(
 
     md_path = base.with_suffix(".md")
     md_path.write_text(markdown, encoding="utf-8")
-
-    # F10.1：最终确认必须含"与原始简历的修改对比"。确定性 difflib，不经 LLM。
-    diff_text = _diff_against_source(db, resume, markdown)
     diff_path = base.with_suffix(".diff")
     diff_path.write_text(diff_text, encoding="utf-8")
 
+    details["audit_summary"]["human_approval"] = "PASS"
     details["quality_decision"].update({"human_approved": True, "export_allowed": True})
     payload = {
         "resume_version_id": resume.resume_version_id,
@@ -275,7 +352,9 @@ def export_resume(
         "used_fact_versions": [ref.model_dump() for ref in resume.used_fact_versions],
         "bullets": [bullet.model_dump() for bullet in resume.bullets],
         "audits": details,
+        "audit_summary": details["audit_summary"],
         "approval": state,
+        "content_sha256": fingerprint[:16],
         "diff_file": str(diff_path),
         "disclaimer": "输出只表示用户已确认的事实被使用，不表示客观真实性已被验证（C4）。",
     }
@@ -287,6 +366,7 @@ def export_resume(
         "json": str(json_path),
         "diff": str(diff_path),
         "audit_status": "passed",
+        "audit_summary": details["audit_summary"],
         "approval": state,
         "audit_records": stored,
     }

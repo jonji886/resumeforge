@@ -15,6 +15,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # 运行 CLI 静默新建空库"的企业级事故（数据看似丢失，实为写错位置）。
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+# 本机 loopback 白名单：只有这些算"本机推理"。局域网（192.168/10./172.16-31）
+# 不算——那仍把材料发给了另一台机器，只是发出了本机；语义必须区分。
+LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0"})
+
 
 def _default_data_dir() -> Path:
     """默认数据目录：用户 home 下的 ~/.resumeforge/data（RESUMEFORGE_HOME 可覆盖）。
@@ -142,17 +146,40 @@ class Settings(BaseSettings):
             file=sys.stderr,
         )
 
+    # 本机 loopback 判定见模块级 LOCAL_HOSTS（pydantic 不允许未注解类属性）
     def assert_model_allowed(self, base_url: str | None = None) -> None:
-        """本地模式只接受本机模型端点，避免"数据存本地但推理在云端"的误导（PRD 7.9.5）。"""
+        """本地模式只接受本机模型端点，避免"数据存本地但推理在云端"的误导（PRD 7.9.5）。
+
+        边界说明（不夸大能力）：
+        - 只约束 ResumeForge 自己发出的模型请求；
+        - 拦不住本机反向代理再转发到云端（不是网络隔离）；
+        - 不约束 Agent 平台（WorkBuddy 等）自身的对话模型调用。
+        """
         if not self.local_only:
             return
         target = base_url or self.llm_base_url
         host = (urlparse(target).hostname or "").lower()
-        if host not in {"localhost", "127.0.0.1", "::1", "0.0.0.0"}:
-            raise ValueError(
-                "local_only=true 时 llm_base_url 必须指向本机模型端点，"
-                "否则材料会被发往云端推理"
-            )
+        if host in LOCAL_HOSTS:
+            return
+        from app.core.errors import LOCAL_ONLY_VIOLATION, ResumeForgeError
+
+        kind = "外部/云端地址"
+        try:
+            import ipaddress
+
+            parsed = ipaddress.ip_address(host)
+            if parsed.is_private and not parsed.is_loopback:
+                kind = "局域网地址（另一台机器，不是本机推理）"
+        except ValueError:
+            kind = "主机名（可能是外部服务或本机反代）"
+        raise ResumeForgeError(
+            LOCAL_ONLY_VIOLATION,
+            f"RESUMEFORGE_LOCAL_ONLY=true 时模型端点必须是本机 loopback"
+            f"（localhost/127.0.0.1/::1/0.0.0.0），当前是 {kind}：{host or '(空)'}。"
+            "材料不会被发送，请求已中止。若确需局域网自建推理或云端服务，"
+            "请显式设 RESUMEFORGE_LOCAL_ONLY=false 并自行承担数据传输。",
+            {"host": host or "", "endpoint": target},
+        )
 
 
 @lru_cache

@@ -1,5 +1,9 @@
 # ResumeForge V4 — Final Development Report
 
+> **历史文档（2026-12-08 阶段报告）。** 其中的测试数字（154）与能力描述反映当时的代码，
+> 不是当前状态。当前实现状态见 `docs/implementation_status.md`；测试数字的唯一来源是
+> `docs/VALIDATION.md`（由实际执行得出，当前为 220 passed）。本文件仅保留作阶段性验收记录。
+
 Date: 2026-12-08 · Version: 0.1.0 · Status: **release package ready, not published**
 
 ## 1. Implementation Summary

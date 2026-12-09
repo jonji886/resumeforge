@@ -11,13 +11,19 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from app.core.text import bigram_overlap, normalize_text
 from app.domain.facts import Fact
 
 Severity = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]
 BLOCKING = frozenset({"CRITICAL", "HIGH"})
 
 _NUMBER_RE = re.compile(r"(?<!\d)(\d+(?:\.\d+)?)\s*(\+|%|万|亿|人|家|个|年|月)(?![\d])")
-_YEAR_RE = re.compile(r"(20\d{2})\s*[-–—~至]\s*(20\d{2})")
+# 时间段：支持 "2019-2021" 与 "2023.07 - 2024.06" 两种写法（月为可选）。
+# 旧实现只认"年-年"，简历里常见的"YYYY.MM - YYYY.MM"完全匹配不到 →
+# R09 对月度区间形同失效（P2 探针 P05 暴露）。
+_YEAR_RE = re.compile(
+    r"(20\d{2})(?:\s*[./]\s*(\d{1,2}))?\s*[-–—~至]\s*(20\d{2})(?:\s*[./]\s*(\d{1,2}))?"
+)
 _INFLATION_RE = re.compile(r"精通|熟练|主导|独立负责|统筹|带领")
 _HEDGE_RE = re.compile(r"了解|接触|参与|协助|支持|辅助")
 
@@ -44,8 +50,16 @@ def _numbers(text: str) -> set[str]:
     return {f"{match.group(1)}{match.group(2)}" for match in _NUMBER_RE.finditer(text)}
 
 
+def _month_index(year: str, month: str | None, default: int) -> int:
+    return int(year) * 12 + (int(month) if month else default)
+
+
 def _year_ranges(text: str) -> list[tuple[int, int]]:
-    return [(int(a), int(b)) for a, b in _YEAR_RE.findall(text)]
+    """返回 (起始月序, 结束月序)；只有年份时用 1 月 / 12 月补齐。"""
+    return [
+        (_month_index(start_year, start_month, 1), _month_index(end_year, end_month, 12))
+        for start_year, start_month, end_year, end_month in _YEAR_RE.findall(text)
+    ]
 
 
 def audit_resume_v4(
@@ -61,15 +75,24 @@ def audit_resume_v4(
     findings: list[Finding] = []
 
     # R01: explicitly denied facts must never reappear.
+    # 旧实现只比"否认事实的前 8 个字"，正向改写（"没有K8s经验"→"具备K8s经验"）
+    # 一字不差地躲过去。这里补一条：去掉否定词后与简历做 bigram 比对。
     for fact_id in sorted(denied):
         fact = facts_by_id.get(fact_id)
         if fact is None:
             continue
-        anchor = fact.content[:8]
-        if anchor and anchor in resume_text:
+        anchor = normalize_text(fact.content[:8])
+        leaked = anchor if anchor and anchor in normalize_text(resume_text) else ""
+        if not leaked:
+            positive = re.sub(r"^(没有|未|无|不具备|缺乏)", "", fact.content)
+            positive = re.sub(r"(没有|未|无)", "", positive)
+            score, shared = bigram_overlap(positive, resume_text)
+            if score >= 0.6 and shared >= 4:
+                leaked = positive[:12]
+        if leaked:
             findings.append(Finding(
                 rule_id="R01_DENIED_LEAKAGE", severity="CRITICAL",
-                detail=f"已明确否认的事实 {fact_id} 出现在简历：{anchor}",
+                detail=f"已明确否认的事实 {fact_id} 以肯定形式出现在简历：{leaked}",
                 evidence=fact.content, suggestion="删除该表述并重新生成，禁止人工放行",
             ))
 
@@ -108,17 +131,34 @@ def audit_resume_v4(
             evidence=number, suggestion="删除或改回有来源的数字",
         ))
 
+    # 同一 bullet 内的有效事实：给"挂不上事实"的定语句提供比对基准。
+    # 例：`…可作为独立负责项目全生命周期交付的经验基础` 与事实只重合 0.11，
+    # 挂不上任何 fact_id；但它所在 bullet 的其余分句已挂到 F1，语义基准存在。
+    bullet_facts: dict[str, list[Fact]] = {}
+    for claim in claims:
+        bullet_id = claim.get("bullet_id", "")
+        for ref in claim.get("fact_refs", []):
+            fact = facts_by_id.get(ref.get("fact_id", ""))
+            if fact is not None and fact not in bullet_facts.setdefault(bullet_id, []):
+                bullet_facts[bullet_id].append(fact)
+
     # R05/R06/R08: claim language must not exceed the supporting fact.
     for claim in claims:
         claim_id = claim.get("claim_id", "")
         refs = [facts_by_id.get(ref.get("fact_id", "")) for ref in claim.get("fact_refs", [])]
         refs = [fact for fact in refs if fact is not None]
         if not refs:
-            continue
+            refs = bullet_facts.get(claim.get("bullet_id", ""), [])
+        if not refs:
+            refs = list(facts_by_id.values())
         fact_text = " ".join(fact.content for fact in refs)
         level = claim.get("responsibility_level")
-        if level in {"independent", "lead"} and _HEDGE_RE.search(fact_text) \
-                and not _INFLATION_RE.search(fact_text):
+        # P2 误报修复：`协助项目经理整理文档` 的 lead 级来自被协助对象的职位名，
+        # 不是本人在主导。claim 自己的动词已是 hedge（协助/参与/支持）时不计入。
+        claim_action = claim.get("action", "")
+        if (level in {"independent", "lead"} and _HEDGE_RE.search(fact_text)
+                and not _INFLATION_RE.search(fact_text)
+                and not _HEDGE_RE.search(claim_action)):
             findings.append(Finding(
                 rule_id="R05_ROLE_INFLATION", severity="HIGH",
                 detail=f"Claim {claim_id} 把参与/协助写成独立主导",
@@ -139,7 +179,11 @@ def audit_resume_v4(
             token for token in re.findall(r"[\u4e00-\u9fff]{2,}", obj)
             if token not in {"项目", "工作", "经历"}
         ]
-        if "项目" in obj and project_tokens and not any(token in fact_text for token in project_tokens):
+        phantom_basis = fact_text or " ".join(
+            fact.content for fact in facts_by_id.values()
+        )
+        if "项目" in obj and project_tokens and not any(
+                token in phantom_basis for token in project_tokens):
             findings.append(Finding(
                 rule_id="R07_PHANTOM_PROJECT", severity="HIGH",
                 detail=f"Claim {claim_id} 提到无事实支撑的项目：{obj}",

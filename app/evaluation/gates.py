@@ -22,17 +22,20 @@ class QualityDecision(BaseModel):
 
 
 def decide_quality(
-    judge: JudgeResult,
+    judge: JudgeResult | None,
     fact_audit: AuditReport | None = None,
     verification: VerificationReport | None = None,
     human_approved: bool = False,
     unresolved_issues: list[str] | None = None,
     judge_blocking: bool = True,
+    judge_error: str | None = None,
 ) -> QualityDecision:
     """最终质量决策。
 
     judge_blocking=False 时 HR Judge 只产出参考意见、不参与阻断：未校准的启发式
     评分不能否决事实正确的简历（阻断权只给确定性规则与 Claim 核验）。
+    judge=None 表示评审器不可用/执行异常：reviewer 为必需时阻断，为参考时如实
+    记录 ERROR，绝不当作 PASS。
     """
     issues = list(unresolved_issues or [])
     reasons: list[str] = []
@@ -52,9 +55,25 @@ def decide_quality(
             )
         issues.extend(gate["partially_supported"])
 
+    if judge is None:
+        detail = judge_error or "评审器不可用"
+        if judge_blocking:
+            reasons.append(f"HR 评审执行异常且该项目定义为必需审计：{detail}")
+        else:
+            issues.append(f"HR 评审执行异常（已记 ERROR，未参与阻断）：{detail}")
+
     if reasons:
         return QualityDecision(
             verdict="BLOCK", reasons=reasons, export_allowed=False,
+            human_approved=human_approved, unresolved_issues=issues,
+        )
+
+    if judge is None:
+        # 必需评审缺失已进 reasons；此处只剩"参考评审不可用"的路径。
+        reasons.append("自动门禁全部通过；HR 参考评审不可用（ERROR，未参与阻断）")
+        return QualityDecision(
+            verdict="PASS", reasons=reasons,
+            export_allowed=human_approved,
             human_approved=human_approved, unresolved_issues=issues,
         )
 
@@ -76,8 +95,11 @@ def decide_quality(
     else:
         if judge.verdict != "PASS":
             reasons.append(
-                f"HR 参考评分 {judge.verdict}（加权 {judge.weighted_total}，阈值 "
-                f"{judge.thresholds.pass_total}）；该项未校准，仅作参考，不阻断导出"
+                f"HR 参考评分 {judge.verdict}（模式 {judge.mode}，加权 {judge.weighted_total}，"
+                f"阈值 {judge.thresholds.pass_total}）；"
+                + ("该项为本地启发式打分，未校准，仅作参考，不阻断导出"
+                   if judge.mode == "HEURISTIC"
+                   else "该项为模型评审，未校准，仅作参考，不阻断导出")
             )
         if issues:
             reasons.append("仍有未解决问题：" + ", ".join(issues))

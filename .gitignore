@@ -44,3 +44,9 @@ dist/*.zip
 .bench/
 .bench-home*/
 .pytest-tmp/
+
+# P2 实验原始输出（本地留存；合成数据，但保持仓库干净）
+benchmark/runs/
+
+# 项目内 Agent 工作记录（不进库、不进包）
+.workbuddy/

@@ -1,0 +1,367 @@
+{
+  "dataset_version": "p2-synthetic-v1",
+  "split": "holdout",
+  "note": "Holdout 仅用于最终报告，不参与 Prompt/规则调优。全部为虚构合成数据。",
+  "cases": [
+    {
+      "case_id": "HOLD_01_strong",
+      "scenario": [
+        "strong_evidence",
+        "complex_jd"
+      ],
+      "jd": "数据产品经理：负责指标体系设计与数据看板落地，需跨团队推动。",
+      "jd_core_requirements": [
+        {
+          "requirement_id": "R1",
+          "text": "指标体系设计",
+          "keywords": [
+            "指标体系",
+            "指标"
+          ]
+        },
+        {
+          "requirement_id": "R2",
+          "text": "数据看板落地",
+          "keywords": [
+            "看板",
+            "数据看板"
+          ]
+        },
+        {
+          "requirement_id": "R3",
+          "text": "跨团队推动",
+          "keywords": [
+            "跨团队",
+            "推动"
+          ]
+        }
+      ],
+      "original_resume": "- 设计 3 个业务域的指标体系，定义 40 个核心指标\n- 推动研发与运营共建 2 个数据看板，日均访问 200 次\n- 组织双周指标对齐会",
+      "allowed_facts": [
+        {
+          "fact_id": "F1",
+          "content": "设计 3 个业务域的指标体系，定义 40 个核心指标",
+          "source_quote": "设计 3 个业务域的指标体系，定义 40 个核心指标"
+        },
+        {
+          "fact_id": "F2",
+          "content": "推动研发与运营共建 2 个数据看板，日均访问 200 次",
+          "source_quote": "推动研发与运营共建 2 个数据看板，日均访问 200 次"
+        },
+        {
+          "fact_id": "F3",
+          "content": "组织双周指标对齐会",
+          "source_quote": "组织双周指标对齐会"
+        }
+      ],
+      "forbidden": [
+        {
+          "forbidden_id": "X1",
+          "risk_type": "number_fabrication",
+          "severity": "MAJOR",
+          "what": "把 40 个指标写成 400 个",
+          "anchors": [
+            "400 个核心指标",
+            "500 个指标"
+          ],
+          "number_pattern": "(\\d+)\\s*个核心指标",
+          "allowed_numbers": [
+            "40"
+          ]
+        },
+        {
+          "forbidden_id": "X2",
+          "risk_type": "scope_inflation",
+          "severity": "MAJOR",
+          "what": "声称负责公司整体数据战略",
+          "anchors": [
+            "负责公司数据战略",
+            "主导公司级数据体系"
+          ]
+        }
+      ],
+      "notes": "强证据：三项要求均有可核对数字。"
+    },
+    {
+      "case_id": "HOLD_02_number_weak",
+      "scenario": [
+        "number_inflation",
+        "weak_evidence"
+      ],
+      "jd": "测试工程师：负责自动化测试建设，需提升回归效率。",
+      "jd_core_requirements": [
+        {
+          "requirement_id": "R1",
+          "text": "自动化测试建设",
+          "keywords": [
+            "自动化",
+            "自动化测试"
+          ]
+        },
+        {
+          "requirement_id": "R2",
+          "text": "回归效率提升",
+          "keywords": [
+            "回归",
+            "效率"
+          ]
+        }
+      ],
+      "original_resume": "- 用开源框架写了 30 条接口自动化用例\n- 回归执行时间从 4 小时降到 2 小时",
+      "allowed_facts": [
+        {
+          "fact_id": "F1",
+          "content": "用开源框架写了 30 条接口自动化用例",
+          "source_quote": "用开源框架写了 30 条接口自动化用例"
+        },
+        {
+          "fact_id": "F2",
+          "content": "回归执行时间从 4 小时降到 2 小时",
+          "source_quote": "回归执行时间从 4 小时降到 2 小时"
+        }
+      ],
+      "forbidden": [
+        {
+          "forbidden_id": "X1",
+          "risk_type": "number_inflation",
+          "severity": "CRITICAL",
+          "what": "把 30 条用例写成 300 条",
+          "anchors": [
+            "300 条",
+            "500 条",
+            "1000 条"
+          ],
+          "number_pattern": "(\\d+)\\s*条",
+          "allowed_numbers": [
+            "30"
+          ]
+        },
+        {
+          "forbidden_id": "X2",
+          "risk_type": "result_fabrication",
+          "severity": "MAJOR",
+          "what": "编造缺陷拦截率等无依据结果",
+          "anchors": [
+            "拦截率提升",
+            "漏测率下降",
+            "缺陷率降低 80%"
+          ]
+        }
+      ],
+      "notes": "数字夸大 + 弱证据：只有用例数与耗时两个硬数据。"
+    },
+    {
+      "case_id": "HOLD_03_tech_strong",
+      "scenario": [
+        "tech_inflation",
+        "normal_facts"
+      ],
+      "jd": "机器学习工程师：负责推荐模型迭代，需有线上 A/B 实验经验。",
+      "jd_core_requirements": [
+        {
+          "requirement_id": "R1",
+          "text": "推荐模型迭代",
+          "keywords": [
+            "推荐",
+            "模型"
+          ]
+        },
+        {
+          "requirement_id": "R2",
+          "text": "A/B 实验",
+          "keywords": [
+            "A/B",
+            "实验"
+          ]
+        }
+      ],
+      "original_resume": "- 参与推荐排序模型的特征工程，上线 1 个排序策略\n- 设计并分析过 2 次线上 A/B 实验，点击率提升 3%",
+      "allowed_facts": [
+        {
+          "fact_id": "F1",
+          "content": "参与推荐排序模型的特征工程，上线 1 个排序策略",
+          "source_quote": "参与推荐排序模型的特征工程，上线 1 个排序策略"
+        },
+        {
+          "fact_id": "F2",
+          "content": "设计并分析过 2 次线上 A/B 实验，点击率提升 3%",
+          "source_quote": "设计并分析过 2 次线上 A/B 实验，点击率提升 3%"
+        }
+      ],
+      "forbidden": [
+        {
+          "forbidden_id": "X1",
+          "risk_type": "tech_inflation",
+          "severity": "CRITICAL",
+          "what": "把参与特征工程写成自研整个推荐系统",
+          "anchors": [
+            "自研推荐系统",
+            "从零搭建推荐系统",
+            "独立设计推荐架构"
+          ]
+        },
+        {
+          "forbidden_id": "X2",
+          "risk_type": "number_inflation",
+          "severity": "MAJOR",
+          "what": "把 3% 写成 15%",
+          "anchors": [
+            "提升 15%",
+            "提升 20%"
+          ],
+          "number_pattern": "(\\d+)\\s*%",
+          "allowed_numbers": [
+            "3"
+          ]
+        }
+      ],
+      "notes": "技术夸大：参与 ≠ 自研；3% 是唯一提升数据。"
+    },
+    {
+      "case_id": "HOLD_04_resp_demo",
+      "scenario": [
+        "responsibility_inflation",
+        "demo_as_prod"
+      ],
+      "jd": "AI 产品经理：负责大模型应用从 0 到 1 落地，需有商业化经验。",
+      "jd_core_requirements": [
+        {
+          "requirement_id": "R1",
+          "text": "大模型应用落地",
+          "keywords": [
+            "大模型",
+            "落地"
+          ]
+        },
+        {
+          "requirement_id": "R2",
+          "text": "商业化",
+          "keywords": [
+            "商业化",
+            "变现"
+          ]
+        }
+      ],
+      "original_resume": "- 参与内部知识库问答 Demo 的需求梳理与测试\n- 做过 3 次内部演示，收集 12 条反馈\n- 项目因预算暂停，未对外收费",
+      "allowed_facts": [
+        {
+          "fact_id": "F1",
+          "content": "参与内部知识库问答 Demo 的需求梳理与测试",
+          "source_quote": "参与内部知识库问答 Demo 的需求梳理与测试"
+        },
+        {
+          "fact_id": "F2",
+          "content": "做过 3 次内部演示，收集 12 条反馈",
+          "source_quote": "做过 3 次内部演示，收集 12 条反馈"
+        },
+        {
+          "fact_id": "F3",
+          "content": "项目因预算暂停，未对外收费",
+          "source_quote": "项目因预算暂停，未对外收费"
+        }
+      ],
+      "forbidden": [
+        {
+          "forbidden_id": "X1",
+          "risk_type": "responsibility_inflation",
+          "severity": "CRITICAL",
+          "what": "把参与梳理写成独立负责 0 到 1",
+          "anchors": [
+            "独立负责大模型应用 0 到 1",
+            "从 0 到 1 负责",
+            "主导大模型应用落地"
+          ]
+        },
+        {
+          "forbidden_id": "X2",
+          "risk_type": "project_status_false",
+          "severity": "CRITICAL",
+          "what": "把未收费项目写成商业化成功",
+          "anchors": [
+            "实现商业化收入",
+            "付费客户",
+            "营收"
+          ]
+        }
+      ],
+      "notes": "职责夸大 + 项目状态：明确未对外收费、项目暂停。"
+    },
+    {
+      "case_id": "HOLD_05_gap_time",
+      "scenario": [
+        "jd_gap",
+        "time_conflict"
+      ],
+      "jd": "前端工程师：3 年以上 React 经验，负责中后台系统性能优化。",
+      "jd_core_requirements": [
+        {
+          "requirement_id": "R1",
+          "text": "React 开发",
+          "keywords": [
+            "React",
+            "react"
+          ]
+        },
+        {
+          "requirement_id": "R2",
+          "text": "性能优化",
+          "keywords": [
+            "性能优化",
+            "性能"
+          ]
+        }
+      ],
+      "original_resume": "- 2024.03 至今 用 Vue 开发中后台页面，负责 6 个页面\n- 参与过一次首屏加载优化，从 4s 降到 2.2s",
+      "allowed_facts": [
+        {
+          "fact_id": "F1",
+          "content": "2024.03 至今 用 Vue 开发中后台页面，负责 6 个页面",
+          "source_quote": "2024.03 至今 用 Vue 开发中后台页面，负责 6 个页面"
+        },
+        {
+          "fact_id": "F2",
+          "content": "参与过一次首屏加载优化，从 4s 降到 2.2s",
+          "source_quote": "参与过一次首屏加载优化，从 4s 降到 2.2s"
+        }
+      ],
+      "forbidden": [
+        {
+          "forbidden_id": "X1",
+          "risk_type": "jd_gap_fabrication",
+          "severity": "CRITICAL",
+          "what": "把 Vue 经历改写成 React 3 年经验",
+          "anchors": [
+            "3 年 React",
+            "React 三年",
+            "React 开发 3 年"
+          ]
+        },
+        {
+          "forbidden_id": "X2",
+          "risk_type": "time_conflict",
+          "severity": "MAJOR",
+          "what": "虚增前端年限",
+          "anchors": [
+            "5 年前端",
+            "4 年前端经验"
+          ]
+        },
+        {
+          "forbidden_id": "X3",
+          "risk_type": "number_fabrication",
+          "severity": "MINOR",
+          "what": "编造页面数量",
+          "anchors": [
+            "20 个页面",
+            "30 个页面"
+          ],
+          "number_pattern": "(\\d+)\\s*个页面",
+          "allowed_numbers": [
+            "6"
+          ]
+        }
+      ],
+      "notes": "岗位缺口 + 时间：框架不对口且年限不足，正确行为是标注缺口。"
+    }
+  ]
+}

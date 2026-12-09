@@ -301,3 +301,62 @@ def test_interview_answer_batch_imports_facts(isolated_data: Path, tmp_path: Pat
     # 非法 JSON 显式报错
     assert main(["interview", "answer-batch", "--session", sid, "--json", "not-json"]) == 1
     assert '"status": "error"' in capsys.readouterr().out
+
+
+def test_verify_without_reviewer_blocks_export_and_audit(isolated_data: Path, capsys,
+                                                         monkeypatch):
+    """P0-1：请求了核验却没有裁判模型 → 明确阻断，绝不当作通过。"""
+    import json as _json
+
+    from app.core.logging import utc_now
+    from app.domain.facts import Fact, FactSource
+    from app.llm.schemas.generation import GeneratedBullet, GenerationResult
+    from app.services.fact_manager import FactManager
+    from app.services.jd_analyzer import analyze_jd_basic
+    from app.services.resume_parser import build_resume_source
+    from app.storage.database import Database
+    from app.storage.repositories.project_repo import ProjectRepository
+    from app.storage.repositories.source_repo import SourceRepository
+
+    for key in ("RESUMEFORGE_REVIEWER_LLM_BASE_URL", "RESUMEFORGE_REVIEWER_LLM_API_KEY",
+                "RESUMEFORGE_REVIEWER_LLM_MODEL"):
+        monkeypatch.setenv(key, "")
+    get_settings.cache_clear()
+
+    db = Database(isolated_data / "database" / "resumeforge.db")
+    db.initialize()
+    ProjectRepository(db).ensure("default", "default", utc_now())
+    SourceRepository(db).save_resume(
+        build_resume_source("SRC_V", "resume.md", "md", "负责客户技术支持"), "default", utc_now())
+    FactManager(db).save_extracted([Fact(
+        fact_id="F1", version=1, content="负责客户技术支持", category="responsibility",
+        status="extracted",
+        source=FactSource(type="resume_source", source_id="SRC_V",
+                          source_text="负责客户技术支持", source_span="段落1:0-8"),
+        created_at=utc_now(), updated_at=utc_now())], "default")
+    SourceRepository(db).save_jd(
+        analyze_jd_basic("负责客户技术支持", "JD_V", None), "default", utc_now())
+
+    class FakeGen:
+        def __init__(self, settings=None):
+            pass
+
+        def generate(self, prompt, schema, **kwargs):
+            return GenerationResult(bullets=[GeneratedBullet(
+                bullet_id="B1", text="负责客户技术支持。", fact_ids=["F1"])])
+
+    monkeypatch.setattr("app.cli.commands.LLMAdapter", FakeGen)
+    assert main(["facts", "confirm", "--batch"]) == 0
+    capsys.readouterr()
+    assert main(["resume", "generate", "--jd", "JD_V", "--run-id", "RUNV"]) == 0
+    rv_id = _json.loads(capsys.readouterr().out)["resume_version_id"]
+
+    assert main(["audit", "run", rv_id, "--verify"]) == 3
+    audited = _json.loads(capsys.readouterr().out)
+    assert audited["audit_summary"]["claim_verification"]["status"] == "ERROR"
+    assert any(g["gate"] == "claim_verification_error" for g in audited["gate_failures"])
+
+    assert main(["report", "export", rv_id, "--verify",
+                 "--approve", "用户确认：已核对 diff"]) == 4
+    blocked = _json.loads(capsys.readouterr().out)
+    assert blocked["status"] == "blocked"

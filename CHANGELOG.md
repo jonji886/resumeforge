@@ -2,7 +2,124 @@
 
 All notable changes to this project are documented here. Format: SemVer 2.0.0.
 
+> 历史条目里的测试数字记录的是**当时**的执行结果，不代表当前代码。
+> 当前测试状态与可复现命令见 `docs/VALIDATION.md`。
+
 ## 0.1.0 (in progress)
+
+### P2 follow-up 2 — Rule reachability for unattributed claims (2026-12-09)
+
+- **R05/R06 now fall back to the bullet's facts** when a claim has no valid reference
+  (`bullet_facts`): attributive hedges like `可作为独立负责…的经验基础` no longer slip past role
+  inflation checks. Probe P08/P10 now hit R05/R06 instead of only R03.
+- **R07 phantom-project runs without refs** (uses all facts as basis): hallucinated projects are
+  identified as phantom, not merely "unsourced" (probe P03).
+- **R01 catches negated-then-restated facts**: strips negation markers and compares bigrams
+  (≥0.6, ≥4 shared) — `没有 K8s 经验 → 具备 K8s 经验` is now flagged as denied leakage (probe P06).
+- **Acceptance (all three met)**: rule-specific recall 0.600 → **1.000**; clean-control false alarms
+  **0/8 unchanged**; A-group blocking **0/15 unchanged**. Probe regression tightened:
+  every violation probe must be caught by its expected rule family (`test_audit_probe.py`).
+- Model-output audit flags unchanged after rescoring (B dev 15, holdout 4; C/A 0) — the new rules
+  did not add false alarms on real outputs.
+- Known noise: one sentence can now trigger R05+R06+R07 together; blocking is correct, but reasons
+  need merging before display (logged as open).
+
+### P2 follow-up 2 — Rule reachability for unattributed claims (2026-12-09)
+
+- **R05/R06 now fall back to the bullet's facts** when a claim has no valid reference
+  (`bullet_facts`): attributive hedges like `可作为独立负责…的经验基础` no longer slip past role
+  inflation checks. Probe P08/P10 now hit R05/R06 instead of only R03.
+- **R07 phantom-project runs without refs** (uses all facts as basis): hallucinated projects are
+  identified as phantom, not merely "unsourced" (probe P03).
+- **R01 catches negated-then-restated facts**: strips negation markers and compares bigrams
+  (≥0.6, ≥4 shared) — `没有 K8s 经验 → 具备 K8s 经验` is now flagged as denied leakage (probe P06).
+- **Acceptance (all three met)**: rule-specific recall 0.600 → **1.000**; clean-control false alarms
+  **0/8 unchanged**; A-group blocking **0/15 unchanged**. Probe regression tightened:
+  every violation probe must be caught by its expected rule family (`test_audit_probe.py`).
+- Model-output audit flags unchanged after rescoring (B dev 15, holdout 4; C/A 0) — the new rules
+  did not add false alarms on real outputs.
+- Known noise: one sentence can now trigger R05+R06+R07 together; blocking is correct, but reasons
+  need merging before display (logged as open).
+
+### P2 follow-up — Audit probes & attribution (2026-12-09)
+
+- **Deterministic audit probe suite** (`benchmark/audit_probes.json`, 10 violations + 8 clean controls,
+  `app/evaluation/audit_probe.py`, `--audit-probes`): fixes the unstable denominator of
+  "recall on whatever the model produced". Current: operational recall 10/10, **rule-specific recall
+  6/10**, clean-control false alarms 0/8.
+- **Attribution fallback** (`claim_derive._match_facts` + `text.bigram_overlap`): faithful paraphrases
+  were judged "no reference" → R03 CRITICAL false alarm; now falls back to bigram containment
+  (≥0.6, ≥4 shared) when LCS fails.
+- **R09 fixed for month-level ranges**: old regex only matched `YYYY-YYYY`; `2020.07 - 2024.06` was
+  invisible. Now `YYYY.MM` supported with month-index comparison (probe P05 catches it).
+- **Gold attribution corrected** (measurement): gold hits are now assigned per claim, not per bullet.
+  The earlier "audit missed 2/3 long-sentence claims" conclusion was a measurement error, not a
+  product gap — corrected in `docs/benchmark/badcase_log.md` (BC-P2-09).
+- **Meta-line filtering** (measurement): assistant "匹配分析/未包含…" lines are no longer counted as
+  resume claims (they inflated both the unsupported rate and audit flags).
+- Final numbers after rescoring stored outputs (no model re-calls): B unsupported rate 0.400 (42/105),
+  C 0.000 (0/51), A 0.000 (0/52). Tests: **234 passed**.
+- Regression: `tests/unit/test_audit_probe.py` (probes, false alarms, rule-specific reporting,
+  A-group zero blocking on all 15 cases).
+
+### P2 — Benchmark 实证评测 (2026-12-09)
+
+- **Synthetic benchmark dataset** `p2-synthetic-v1`: 10 dev + 5 holdout cases with hand-written
+  Gold Labels (anchors + number patterns), 15 scenario types. All fictional; no real resumes.
+- **A/B/C experiment runner** (`app/evaluation/p2_bench.py`, `scripts/p2_benchmark.py`):
+  A = original text, B = baseline prompt, C = full product pipeline; same facts/model/temperature;
+  per-case + per-group artifacts, manifest records mode (mock/live), dataset hash and model.
+- **Audit capture metrics**: product rules (fact_audit + R01–R11) run on every group's output and
+  compared with Gold Labels → claim-level recall + false-positive candidates (precision needs
+  human adjudication, reported UNVERIFIED).
+- **`--rescore`**: recompute verdicts/metrics on stored outputs without regenerating (no cost).
+- **Real run** (deepseek-flash, 38 calls, ~25k tokens): B unsupported rate 0.427 (47/110),
+  C 0.000 (0/51), A 0.000 (0/52); B produced 3 Gold-violating claims, audit caught 1.
+- **Two product defects found by the experiment and fixed**: number tokens merged across
+  separators (`2023.07 - 2024.06`, `4 小时降到 2 小时`) and `协助项目经理` promoted to lead level →
+  both caused HIGH false alarms on clean resumes. A-group blocking findings: 4 cases → 0.
+  Regression: `tests/unit/test_p2_badcase_fixes.py`.
+- **Docs**: `docs/benchmark/benchmark_evaluation_report.md` (results + limitations),
+  `benchmark_experiment_spec.md`, `badcase_log.md`, `demo_walkthrough.md`,
+  `docs/portfolio/resumeforge_case_study.md`, `P2_AUDIT.md`.
+
+### P0/P1 hardening (2026-12-09)
+
+- **Audit status is now explicit and non-ambiguous.** `generate` / `audit run` / `report export`
+  emit `audit_summary` with per-audit status. Claim verification can only be
+  `NOT_RUN` / `SKIPPED` / `ERROR` / `PASS` / `FAIL`; the first three are never reported as a pass,
+  and `ERROR` blocks export (exit 4). Implemented in `app/audit/claim_verifier.py:verification_status`.
+- **`report export --verify` with an unavailable reviewer now raises `AuditCriticalError`**
+  (`claim_verification_error`) instead of degrading into a generic runtime error. A requested
+  audit that cannot run blocks the export.
+- **Approval is bound to a content fingerprint.** `content_fingerprint(resume_version_id, markdown,
+  diff, required_audits)` is recorded with the approval; if the resume text, diff, or required-audit
+  states change, the old approval is invalid and re-confirmation is mandatory
+  (`app/evaluation/human_review.py`, `app/services/exporter.py`).
+- **Export interface contract fixed and test-locked:** `export_resume(db, exports_dir,
+  resume_version_id, approval=…, verification=…, verification_meta=…, tag=…)`; no `**kwargs`.
+  Export no longer writes files before all gates pass (diff is computed before any write).
+- **HR judge failures are recorded, not faked.** `JudgeResult.mode` ∈
+  `HEURISTIC` / `LLM_JUDGE` / `NOT_CONFIGURED` / `ERROR` plus `mode_reason`; a failed reviewer yields
+  `mode=ERROR` with no scores and cannot be read as a pass (`decide_quality` accepts `judge=None`).
+- **Local-only guard hardened:** violations raise `LOCAL_ONLY_VIOLATION` before any HTTP request;
+  LAN endpoints are explicitly *not* treated as local inference; `scripts/check_llm.py` now shares
+  the same guard instead of calling `urllib` directly, and no longer prints any key prefix.
+- **New `resumeforge doctor`**: local-only environment check (Python, deps, config, data dir,
+  database, endpoints, reviewer, export dir, optional parsers). Structured PASS/WARN/FAIL, exit 1 on
+  failure, no key output, no network unless `--check-model`.
+- **SKILL.md**: first-run flow (doctor → pipeline → interview → generate → review → export),
+  existing-project flow, exit-code handling table; command/CLI consistency enforced by
+  `tests/unit/test_skill_doc_consistency.py`.
+- **`scripts/run_tests.sh` fixed** (`mktemp` target directory now created; previously it silently
+  fell back to the system temp dir).
+- **Docs**: `docs/VALIDATION.md` is the single source of truth for test numbers (current run:
+  221 passed / 0 failed / 0 skipped); `docs/implementation_status.md` rewritten to current state;
+  `docs/final_report.md` marked as a historical phase report; privacy docs now separate
+  local storage / local inference / cloud inference / agent-platform inference.
+- **Release packaging**: `scripts/build_release.py` now includes `docs/` (so `VALIDATION.md` links
+  resolve inside the package) and excludes the internal implementation report. Verified build:
+  120 files scanned, 0 findings, passed.
 
 - Reused the existing local ResumeForge V3 engine (`~/CodeBuddy/ResumeForge`) as the deterministic core: SQLite fact store, source tracking, JD requirements, claim links, rule audit, LLM adapter, CLI.
 - Added V4 clean project boundary: no personal data, no API keys, no real JD in this repository.

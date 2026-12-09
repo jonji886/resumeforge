@@ -13,8 +13,10 @@ import time
 import urllib.error
 import urllib.request
 from pathlib import Path
+from urllib.parse import urlparse
 
 ENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "::1", "0.0.0.0"}
 
 # 自检用最小 schema：只为验证 endpoint 是否接受 json_schema 严格输出
 DEMO_SCHEMA = {
@@ -40,9 +42,24 @@ def load_env(path: Path) -> dict[str, str]:
 
 
 def mask(secret: str) -> str:
+    """只报告"是否配置 + 长度"，不打印任何前缀——Key 的任何片段都不该出现在输出里。"""
     if not secret:
-        return "<空>"
-    return f"{secret[:6]}…（长度 {len(secret)}）"
+        return "<未配置>"
+    return f"<已配置，长度 {len(secret)}>"
+
+
+def local_only_blocked(env: dict[str, str], base_url: str) -> str | None:
+    """本地模式护栏：与引擎同口径（loopback 才算本机推理）。"""
+    flag = env.get("RESUMEFORGE_LOCAL_ONLY", "").strip().lower()
+    if flag not in {"1", "true", "yes", "on"}:
+        return None
+    host = (urlparse(base_url).hostname or "").lower()
+    if host in LOOPBACK_HOSTS:
+        return None
+    return (
+        f"RESUMEFORGE_LOCAL_ONLY=true，但端点 {host or '(空)'} 不是本机 loopback；"
+        "自检已中止，未发送任何请求"
+    )
 
 
 def post(url: str, api_key: str, payload: dict, timeout: int = 60) -> tuple[int, dict | str]:
@@ -75,13 +92,17 @@ def brief(result: dict | str) -> str:
         return json.dumps(result, ensure_ascii=False)[:300]
 
 
-def check(name: str, base_url: str, api_key: str, model: str, with_schema: bool) -> bool:
+def check(name, base_url, api_key, model, with_schema, env=None) -> bool:
     print(f"\n=== {name} ===")
     print(f"  endpoint : {base_url}")
     print(f"  model    : {model}")
     print(f"  key      : {mask(api_key)}")
     if not api_key:
         print("  [SKIP] key 为空，先填 .env")
+        return False
+    blocked = local_only_blocked(env or {}, base_url)
+    if blocked:
+        print(f"  [BLOCKED] {blocked}")
         return False
 
     url = base_url.rstrip("/") + "/chat/completions"
@@ -114,6 +135,7 @@ def main() -> int:
         env.get("RESUMEFORGE_LLM_API_KEY", ""),
         env.get("RESUMEFORGE_LLM_MODEL", ""),
         with_schema=True,
+        env=env,
     )
 
     if not main_ok:
@@ -124,6 +146,7 @@ def main() -> int:
             env.get("RESUMEFORGE_LLM_API_KEY", ""),
             env.get("RESUMEFORGE_LLM_MODEL", ""),
             with_schema=False,
+            env=env,
         )
         if plain_ok:
             print("\n[结论] 密钥和模型名没问题，是不支持严格 json_schema → 需要改 adapter.py 的输出方式")
@@ -134,6 +157,7 @@ def main() -> int:
         env.get("RESUMEFORGE_REVIEWER_LLM_API_KEY", ""),
         env.get("RESUMEFORGE_REVIEWER_LLM_MODEL", ""),
         with_schema=False,
+        env=env,
     )
 
     print("\n完成。把上面整段输出贴回来即可。")

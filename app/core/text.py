@@ -28,3 +28,23 @@ def cn_number_to_int(text: str) -> int | None:
         if tens is not None and ones is not None:
             return tens * 10 + ones
     return None
+
+
+def bigram_overlap(left: str, right: str) -> tuple[float, int]:
+    """双向 bigram 包含度（交集 / 较短一侧）与交集大小。
+
+    用于字面 LCS 归属失败后的保守回退：改写句与事实常常只共享一部分措辞，
+    LCS 会短到 2-3 字而判成"无引用"，把忠实改写误报成无依据（P2 探针实测）。
+    """
+    import re as _re
+
+    def grams(text: str) -> set[str]:
+        normalized = normalize_text(text).lower()
+        normalized = _re.sub(r"[^\w\u4e00-\u9fff]+", "", normalized)
+        return {normalized[i:i + 2] for i in range(len(normalized) - 1)}
+
+    left_grams, right_grams = grams(left), grams(right)
+    if len(left_grams) < 3 or len(right_grams) < 3:
+        return 0.0, 0
+    shared = left_grams & right_grams
+    return len(shared) / min(len(left_grams), len(right_grams)), len(shared)

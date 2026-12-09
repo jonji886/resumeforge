@@ -15,6 +15,8 @@
 
 from __future__ import annotations
 
+import re
+
 from app.core.anchors import (
     CN_NUMBER_RE, LEAD_TITLE_PHRASES, NUMBER_RE, QUALIFIER_TO_LEVEL,
     RESPONSIBILITY_RANK, anchor_equivalents,
@@ -132,6 +134,20 @@ def _claim_responsibility_findings(bullet, claim, facts_by_ref) -> list[AuditFin
     if not facts:
         return []  # 无效引用已有 critical 检查负责
 
+    # P2 实测误报：claim↔fact 归属可能落到只含同项目另一句的事实上
+    # （如"负责数据迁移环节"被挂到"协助整理交付文档"），导致把干净原文判成
+    # 职责拔高。这里把"claim 对象明确出现在其文本中"的事实也纳入基准。
+    object_key = normalize_text(claim.object or "")
+    if len(object_key) >= 4:
+        known = {fact.fact_id for fact in facts}
+        for fact in facts_by_ref.values():
+            if fact.fact_id in known:
+                continue
+            haystack = normalize_text(f"{fact.content} {fact.source.source_text}")
+            if object_key in haystack:
+                facts.append(fact)
+                known.add(fact.fact_id)
+
     fact_text = normalize_text(" ".join(
         f"{fact.content} {fact.source.source_text}" for fact in facts
     ))
@@ -164,27 +180,55 @@ def _claim_responsibility_findings(bullet, claim, facts_by_ref) -> list[AuditFin
     )]
 
 
+_NUM_TOKEN_RE = re.compile(r"\d+(?:[./-]\d+)*%?")
+
+
+def _digit_tokens(text: str) -> set[str]:
+    """数字 token（去掉分隔符只留数字）。
+
+    P2 实测缺陷：旧实现先 normalize_text（删空白）再匹配，`2023.07 - 2024.06`
+    会被压成 `2023.07-2024.06`，`4 小时降到 2 小时` 会压成 `42`，导致干净的
+    原始简历被误判为"数字无依据"（A 组 3 例 HIGH 误报）。这里显式保留 token
+    边界，并允许长数字（日期）互相包含。
+    """
+    compact = re.sub(r"\s*([./-])\s*", r"\1", text)
+    return {re.sub(r"\D", "", match) for match in _NUM_TOKEN_RE.findall(compact)}
+
+
+def _num_sourced(token: str, fact_tokens: set[str]) -> bool:
+    if token in fact_tokens:
+        return True
+    if any(len(token) >= 6 and token in other for other in fact_tokens):
+        return True
+    # 日期区间：claim 侧被压成 "202307202406"，事实侧是 {"202307","202406"}
+    # → 6 位一组拆开，全部能在事实里找到才算有来源（缺一个月仍报）。
+    if len(token) >= 12 and len(token) % 6 == 0:
+        chunks = [token[i:i + 6] for i in range(0, len(token), 6)]
+        if all(chunk in fact_tokens for chunk in chunks):
+            return True
+    return False
+
+
 def _unsourced_numbers(
     claim, valid_refs: list[tuple[str, int]], facts_by_ref: dict[tuple[str, int], Fact]
 ) -> list[str]:
     """Claim 文本域里的每个数量锚点，必须能在其引用事实的文本域中找到等价形式。"""
-    haystack = normalize_text(" ".join(
+    fact_text_raw = " ".join(
         f"{fact.content} {fact.source.source_text}"
         for pair in valid_refs
         if (fact := facts_by_ref.get(pair)) is not None
-    ))
-    claim_text = normalize_text(" ".join([
+    )
+    claim_text_raw = " ".join([
         claim.subject, claim.action, claim.object, claim.scope or "",
         " ".join(claim.conditions),
-    ]))
+    ])
+    fact_tokens = _digit_tokens(fact_text_raw)
+    haystack = normalize_text(fact_text_raw)
+    claim_text = normalize_text(claim_text_raw)
     unsourced: list[str] = []
-    for match in NUMBER_RE.finditer(claim_text):
-        number, suffix, unit = match.groups()
-        anchor = f"{number}{suffix or ''}{unit or ''}"
-        # 数字本体（不带单位）出现在引用事实中即视为有来源（"20+家"→"20" 等价）。
-        if number in haystack:
-            continue
-        unsourced.append(anchor)
+    for token in _digit_tokens(claim_text_raw):
+        if not _num_sourced(token, fact_tokens):
+            unsourced.append(token)
     for match in CN_NUMBER_RE.finditer(claim_text):
         chinese, suffix, unit = match.groups()
         if not (suffix or unit):

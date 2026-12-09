@@ -27,12 +27,16 @@ from app.core.clauses import (
     CLAUSE_SPLIT_NO_ENUM, clause_responsibility, found_words,
     longest_common_substring, rank_of, split_clauses,
 )
-from app.core.text import normalize_text
+from app.core.text import bigram_overlap, normalize_text
 from app.domain.facts import Fact, ResponsibilityLevel
 
 # fact 归属阈值：分句与事实文本的最长公共子串 ≥ 3 个归一化字符才认为相关。
 # 低于 3 字（如都含"系统"）不足以支撑引用关系，宁可回落到 bullet 级引用。
 MIN_LCS = 3
+# LCS 归属失败后的保守回退：改写句与事实的双向 bigram 包含度。
+# 阈值偏高 + 要求至少 4 个共同 bigram，避免"都提到系统"这类弱关联也算引用。
+FALLBACK_OVERLAP = 0.6
+FALLBACK_MIN_SHARED = 4
 
 
 @dataclass
@@ -139,7 +143,12 @@ def _top_level(words: list[str]) -> ResponsibilityLevel | None:
 
 
 def _match_facts(clause: str, fact_haystacks: list[tuple[str, str]]) -> list[str]:
-    """分句按最长公共子串归属到事实；并列命中（同 LCS 长度）全部保留。"""
+    """分句归属到事实：先按最长公共子串，失败再按 bigram 包含度回退。
+
+    回退解决的是"忠实改写被判无引用"：改写会换掉虚词与语序，LCS 可能只剩
+    2-3 字，而实际语义完全由该事实支撑。没有回退时，这类句子拿到
+    `__MISSING__` 引用 → R03 CRITICAL 误报（P2 探针 P14/P16）。
+    """
     best_len = MIN_LCS - 1
     matched: list[str] = []
     for fact_id, haystack in fact_haystacks:
@@ -148,4 +157,19 @@ def _match_facts(clause: str, fact_haystacks: list[tuple[str, str]]) -> list[str
             best_len, matched = len(overlap), [fact_id]
         elif len(overlap) == best_len and len(overlap) >= MIN_LCS:
             matched.append(fact_id)
-    return matched
+    if matched:
+        return matched
+
+    if len(normalize_text(clause)) < 6:
+        return []
+    best_score = 0.0
+    fallback: list[str] = []
+    for fact_id, haystack in fact_haystacks:
+        score, shared = bigram_overlap(clause, haystack)
+        if shared < FALLBACK_MIN_SHARED or score < FALLBACK_OVERLAP:
+            continue
+        if score > best_score:
+            best_score, fallback = score, [fact_id]
+        elif score == best_score:
+            fallback.append(fact_id)
+    return fallback

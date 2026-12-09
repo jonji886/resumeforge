@@ -8,6 +8,7 @@ import pytest
 
 from app.core.config import Settings
 from app.llm.adapter import LLMAdapter
+from app.core.errors import ResumeForgeError
 from app.llm.schemas.health import HealthPing
 
 
@@ -67,5 +68,7 @@ def test_local_only_blocks_remote_reviewer(tmp_path: Path):
         data_dir=tmp_path,
     )
     LLMAdapter(settings=local, role="main")  # 本机端点放行
-    with pytest.raises(ValueError):
+    # P0-2：改为统一错误码 ResumeForgeError(LOCAL_ONLY_VIOLATION)，便于 CLI 结构化上报
+    with pytest.raises(ResumeForgeError) as excinfo:
         LLMAdapter(settings=local, role="reviewer").generate("x", HealthPing, max_retries=0)
+    assert excinfo.value.code == "LOCAL_ONLY_VIOLATION"
