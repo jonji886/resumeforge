@@ -15,6 +15,7 @@ HardConditionStatus = Literal[
 GapType = Literal[
     "responsibility", "technical_capability", "business_scenario",
     "project_scale", "business_result", "personal_contribution",
+    "education", "experience",
 ]
 QuestionStatus = Literal["pending", "answered", "skipped", "unknown", "needs_clarification", "completed"]
 

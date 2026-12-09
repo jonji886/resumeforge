@@ -109,6 +109,13 @@ python3 -m venv .venv
 - **"为什么问这题"折叠**：默认收起，点击展开 `question.why` + `fact_gap`（P1）。
 - **好答案示例**：`question.example_answer` 渲染为灰底示例块，置于作答区下方（P1）。
   示例是引擎给的正向格式骨架，禁止 Agent 自行增删内容暗示。
+- **快捷选项 chips（C 组，"能简单回答"硬原则）**：`question.options` 非空时渲染为
+  可多选的标签按钮（点击 toggle 选中态，选中内容会拼进该题 answer 回传），放在
+  textarea 上方。**textarea 永远保留**——chips 是快捷入口不是唯一入口，用户可无视
+  chips 直接自定义作答。options 来源只有两种：JD 原文里的技术枚举（如
+  `Python/Java/Go` 拆分项）与固定自评刻度（"满足，约 5 年""有直接经验/部分参与/
+  没有相关经验"等），均为引擎确定性数据，禁止 Agent 增删或改写选项文案。
+  `question.options` 为空数组时不渲染 chips，只有 textarea。
 - **作答区**：每题一个 textarea（placeholder 用题干要点提示）+「保存此答」。
   「改为逐题模式」文字按钮切换上面 next/answer 路径。批量卡底部一个「提交全部回答」
   按钮，回传 `sendPrompt`，格式固定：
@@ -138,9 +145,12 @@ python3 -m venv .venv
 
 ### 边界（不得越线）
 
-- 本界面**不提供**结构化字段（chips/下拉/数字槽）与「无相关经历」按钮——那是 P0 范畴，
-  未实现前禁止在 widget 里伪造。denied/unknown 目前靠 `record_answer` 对用户原文的
-  关键词分类产生。
+- 结束条件补充：`questions` 返回空但 `note` 提示"仍有 N 个缺口因轮次容量未问到"时，
+  如实把该 note 转述给用户（这些缺口将按现有事实生成并在审计报告标注为未追问缺口），
+  不得静默进生成。
+- chips（`question.options`）只渲染引擎返回的数组，**禁止**在 widget 里伪造引擎
+  未给出的选项；denied/unknown 靠 `record_answer` 对用户原文的关键词分类产生，
+  「没有相关经验」类 chip 属于通用自评刻度（用户点击即视为原话作答），不算代拟。
 - widget 一次性渲染，勾选/输入不会自动同步——**只有 sendPrompt 回传的原文算数**。
 - 收到回传后先 `interview progress` 核对回传里的 `question_id` 仍在 `pending` 再执行
   answer-batch；状态已变（会话被并行修改）则如实报告失效并跳过该条，禁止猜测。

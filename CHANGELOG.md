@@ -99,3 +99,41 @@ Audit-semantics change (must read before trusting old numbers):
   retained). `GeneratedClaim`/`coerce_level` deleted from the LLM schema.
 - Tests: new `test_claim_derive.py` (7 cases incl. derive↔audit caliber consistency); all
   fake adapters rewritten to the slim schema; full suite **171 passed**.
+
+### UX pass C — "every question must be easy to answer" (2026-12-09, real FDE JD)
+
+Product principle driving this pass (verbatim user requirement): questions must be
+answerable simply — clickable options or free text, never "必备能力又是什么？"-style
+head-scratching. Defects below all came from the P1 real-material dry run.
+
+- **JD heading-line filter** (`jd_analyzer.is_heading_line`): bare section titles
+  ("任职资格"、"必备条件"…) no longer become REQ items at all (analyze-jd) and are
+  re-filtered at question-build time (legacy JD rows stay in store untouched — second
+  filter covers them). Real run: gaps **15 → 8**, all garbage heading gaps gone.
+- **Enumeration "or" coverage** (`gap_analyzer`): JD items shaped like "A、B、C 等" are
+  supported when ANY candidate appears in facts — kills fake gaps (e.g. 学历条目命中
+  "本科"不再报缺口).
+- **Gap typing** for education/experience: new `GapType`s with direct self-assessment
+  templates ("你的最高学历…是否满足？") instead of the absurd "与「本科」相关的技术能力".
+- **Deterministic quick options** (`InterviewQuestion.options`, `build_options`):
+  education/experience → fixed scale chips; technical_capability → only technical
+  enums lifted from the JD text itself (English tokens split on `/`, 顿号 segments
+  2–6 CJK chars, stopword-filtered); prose requirements and single-token extractions
+  (e.g. lone "ROI") fall back to the generic self-rating scale ("有直接经验/部分参与/
+  没有相关经验"). No garbage chips like "优秀的沟通表" — verified on all 8 real gaps:
+  every question has either real tech tokens (Python/Java/Go, DeepSeek/OpenAI/…)
+  or the generic scale. Options come from JD text or fixed scales only — content-
+  neutral, non-leading (F3.3.6 holds); the textarea stays the always-available
+  custom answer path.
+- **Option-aware classification** (`record_answer`): clicking an option chip is never
+  "vague" — short option answers skip the <6-char vagueness guard; denied keywords
+  extended ("不满足/不足").
+- **Clause derivation** (`CLAUSE_SPLIT_NO_ENUM`): 顿号 no longer splits clauses on the
+  derive side (enumerations are one capability, not four claims).
+- **Round-cap honesty** (`interview next/questions` note): when round capacity
+  (2×3) is exhausted but pending gaps remain, the CLI explicitly says "N 个缺口未问到，
+  将按现有事实生成并在审计中标注" — no silent proceed to generation.
+- SKILL.md 追问界面: chips rendering contract (`question.options` → multi-select
+  tags + textarea always kept; agent must not fabricate options); old "no chips in
+  P0" boundary replaced by the new contract.
+- Tests: new `test_gap_c_pass.py` (10 cases); full suite **190 passed**.

@@ -14,15 +14,21 @@ from __future__ import annotations
 from app.core.anchors import LEAD_TITLE_PHRASES, QUALIFIER_TO_LEVEL, RESPONSIBILITY_RANK
 
 CLAUSE_SPLIT_CHARS = "，,。；;、！!？?\n"
+# 推导端分句不切顿号："独立负责 A、B" 语义是对 A 和 B 都独立负责，
+# 切开会让 "B" 独立成 claim 并丢失职责级（P1 真实试跑发现的 claim 膨胀+
+# level 丢失 bug）。审计端配对核对仍切顿号——object 定位落在首个子分句，
+# 职责词判定结果一致，两端不冲突。
+CLAUSE_SPLIT_NO_ENUM = "，,。；;！!？?\n"
 _PHRASE_RANK = RESPONSIBILITY_RANK["lead"]  # "项目负责人"等职位短语 ≈ lead
 
 
-def split_clauses(normalized: str) -> list[tuple[int, str]]:
+def split_clauses(normalized: str,
+                  separators: str = CLAUSE_SPLIT_CHARS) -> list[tuple[int, str]]:
     """把归一化文本按中文标点切分为 (起始偏移, 分句)。"""
     clauses: list[tuple[int, str]] = []
     start = 0
     for index, char in enumerate(normalized + "，"):
-        if char in CLAUSE_SPLIT_CHARS:
+        if char in separators:
             if index > start:
                 clauses.append((start, normalized[start:index]))
             start = index + 1

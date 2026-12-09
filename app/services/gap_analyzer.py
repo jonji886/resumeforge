@@ -73,6 +73,14 @@ NOTE = (
 
 def _missing_evidence(text: str, haystack: str) -> float | None:
     """返回 haystack 未覆盖的证据词占比（0=全覆盖，1=全缺失）；无证据词返回 None。"""
+    # 枚举"或"结构（P1 真实试跑假缺口根因）：JD"计算机、软件工程、人工智能、
+    # 信息管理等相关专业"是**命中任一即满足**，但全 bigram 判定把每个专业名
+    # 都当必需项，事实只命中"信息管理"仍被稀释成缺口。识别顿号+等/任一结构，
+    # 命中任一完整候选词即视为有支撑（0 缺失）。
+    if _is_enumeration(text):
+        hay_norm = normalize_text(haystack)
+        if any(normalize_text(c) in hay_norm for c in _enum_candidates(text)):
+            return 0.0
     haystack_lower = haystack.lower()
     evidence: list[str] = []
     for token in _TOKEN_RE.findall(text):
@@ -93,6 +101,25 @@ def _missing_evidence(text: str, haystack: str) -> float | None:
     return missing / len(evidence)
 
 
+_ENUM_TAIL = ("等", "任一", "其中", "之一")
+
+
+def _is_enumeration(text: str) -> bool:
+    """顿号分隔 + 结尾含"等/任一"的并列候选结构。"""
+    return "、" in text and any(tail in text for tail in _ENUM_TAIL)
+
+
+def _enum_candidates(text: str) -> list[str]:
+    """抽取枚举候选词：顿号/逗号分段，取每段 ≥2 字的纯中文词（剥掉"等相关专业"尾巴）。"""
+    candidates: list[str] = []
+    for part in re.split(r"[、，,]", text):
+        part = re.sub(r"等.*$", "", part).strip()
+        for run in _CN_RE.findall(part):
+            if len(run) >= 2 and not any(noise in run for noise in _NOISE_WORDS):
+                candidates.append(run)
+    return candidates
+
+
 def _priority(requirement: JDRequirement) -> str:
     if requirement.importance == "high":
         return "high"
@@ -105,6 +132,12 @@ def _gap_type(requirement: JDRequirement) -> str:
     if requirement.requirement_type == "responsibility":
         return "responsibility"
     text = requirement.requirement_text
+    # P1 真实试跑发现：学历/年限类硬条件被归为 technical_capability，追问
+    # 话术变成"请说明你与「本科学历」相关的技术/能力"——用户一脸懵。
+    if any(word in text for word in ("学历", "本科", "硕士", "博士", "大专", "专业")):
+        return "education"
+    if re.search(r"\d+\s*年", text) or any(word in text for word in ("年限", "工作年限")):
+        return "experience"
     if any(word in text for word in ("团队", "跨部门", "推动", "协调")):
         return "personal_contribution"
     if any(word in text for word in ("提升", "增长", "降本", "营收", "转化")):

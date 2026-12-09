@@ -47,6 +47,8 @@ _GAP_TO_CATEGORY = {
     "project_scale": "metric",
     "business_result": "business_result",
     "personal_contribution": "responsibility",
+    "education": "work_experience",
+    "experience": "work_experience",
 }
 
 
@@ -760,11 +762,15 @@ def main(argv: list[str] | None = None) -> int:
             if args.interview_action == "next":
                 question = next_question(session)
                 save_session(session)
+                remaining = sum(1 for q in session.questions if q.status == "pending")
                 _emit({
                     "session_id": session.session_id,
                     "question": question.model_dump() if question else None,
                     "progress": session_progress(session),
-                    "note": None if question else "追问已达轮次上限或无待答问题，可进入生成。",
+                    "note": None if question else (
+                        "追问已达轮次上限或无待答问题，可进入生成。" if not remaining else
+                        f"仍有 {remaining} 个缺口因轮次容量未问到，将按现有事实生成并在"
+                        "审计报告中标注为未追问缺口。"),
                 })
                 return 0
             if args.interview_action == "questions":
@@ -775,7 +781,12 @@ def main(argv: list[str] | None = None) -> int:
                     "questions": [q.model_dump() for q in batch],
                     "progress": session_progress(session),
                     "note": (None if batch else
-                             "追问已达轮次上限或无待答问题，可进入生成。"),
+                             ("追问已达轮次上限或无待答问题，可进入生成。" if not
+                              any(q.status == "pending" for q in session.questions) else
+                              f"仍有 {sum(1 for q in session.questions if q.status == 'pending')}"
+                              " 个缺口因轮次容量（2 轮 × 每轮 3 题）未问到，将按现有事实"
+                              "生成并在审计报告中标注为未追问缺口；可先生成，再针对残留"
+                              "缺口单独补充追问。")),
                     "next_action": (
                         "一次性渲染全部问题卡；用户作答走 answer-batch，"
                         "回答原文一字不改。" if batch else None),

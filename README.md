@@ -127,7 +127,7 @@ V3 引擎命令：
 | `facts affected` | `<fact_id>` | 反查引用它的 Claim 与简历版本 |
 | `gaps` | `--jd <jd_id>` | 缺口识别，结果对应 JD requirement |
 | `interview build` | `--jd <jd_id> [--session IVS_xxx]` | 按当前缺口生成追问会话（问题含轮次/优先级/示例），落盘返回 session_id |
-| `interview questions` | `--session <ivs_id>` | 一次取回本轮全部待答问题（批量渲染问题卡，轮次上限由引擎强制，A2） |
+| `interview questions` | `--session <ivs_id>` | 一次取回本轮全部待答问题（每题含确定性快捷选项 `options`，渲染为 chips + 自定义输入；轮次上限由引擎强制，A2/C 组） |
 | `interview answer-batch` | `--session <ivs_id> --json '[{"question_id":...,"answer":"原文或null"}]'` | 批量分类记录；answered 项确定性入事实库（source_type=user_confirmation，机检口径同导入） |
 | `interview next` | `--session <ivs_id>` | 取当前应问一题 + progress（逐题模式） |
 | `interview answer` | `--session <ivs_id> --question <qid> [--text "用户原文"]` | 确定性分类 answered/denied/unknown/skipped/needs_clarification；不传 `--text` = skipped |

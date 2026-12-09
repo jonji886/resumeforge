@@ -24,7 +24,8 @@ from app.core.anchors import (
     inside_any, pii_spans,
 )
 from app.core.clauses import (
-    clause_responsibility, found_words, longest_common_substring, rank_of, split_clauses,
+    CLAUSE_SPLIT_NO_ENUM, clause_responsibility, found_words,
+    longest_common_substring, rank_of, split_clauses,
 )
 from app.core.text import normalize_text
 from app.domain.facts import Fact, ResponsibilityLevel
@@ -58,7 +59,9 @@ def derive_claims(
     的引用意图；无效 id 原样保留，交给审计判 critical，与旧逻辑一致）。
     """
     normalized = normalize_text(bullet_text)
-    clauses = [text for _, text in split_clauses(normalized) if text]
+    # 推导端不切顿号（CLAUSE_SPLIT_NO_ENUM）：见 clauses 模块注释——
+    # "独立负责 A、B" 是一个职责断言覆盖两个对象，切碎会丢 B 的职责级。
+    clauses = [text for _, text in split_clauses(normalized, CLAUSE_SPLIT_NO_ENUM) if text]
     if not clauses:
         clauses = [normalized]
     fact_haystacks = [
