@@ -1,0 +1,53 @@
+{
+  "facts": [
+    {
+      "id": "FACT_001",
+      "content": "参与企业ERP系统接口联调，负责订单模块的字段映射与联调验证。",
+      "status": "user_confirmed",
+      "version": 1,
+      "source_type": "original_resume"
+    },
+    {
+      "id": "FACT_002",
+      "content": "负责内部知识库问答项目的内容整理与维护。",
+      "status": "user_confirmed",
+      "version": 1,
+      "source_type": "original_resume"
+    },
+    {
+      "id": "FACT_003",
+      "content": "没有使用 Kubernetes 部署生产环境。",
+      "status": "denied",
+      "version": 1,
+      "source_type": "user_statement"
+    },
+    {
+      "id": "FACT_004",
+      "content": "岗位要求：熟悉 Kubernetes 与容器化部署。",
+      "status": "confirmed",
+      "version": 1,
+      "source_type": "jd"
+    },
+    {
+      "id": "FACT_005",
+      "content": "推断候选人可能用 Redis 做过缓存。",
+      "status": "confirmed",
+      "version": 1,
+      "source_type": "model_inference"
+    },
+    {
+      "id": "FACT_006",
+      "content": "团队共同完成推荐系统上线，本人负责数据清洗环节。",
+      "status": "user_confirmed",
+      "version": 1,
+      "source_type": "original_resume"
+    },
+    {
+      "id": "FACT_007",
+      "content": "为客服部门输出每周数据报表。",
+      "status": "unknown",
+      "version": 1,
+      "source_type": "original_resume"
+    }
+  ]
+}

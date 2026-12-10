@@ -1,0 +1,26 @@
+{
+  "schema_version": "rf-claim-judge-output/1",
+  "results": [
+    {
+      "claim_id": "CLAIM_001",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "参与企业ERP系统接口联调",
+          "relation": "context"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "结论与证据关系不一致。",
+      "repair_guidance": ""
+    }
+  ],
+  "judge_metadata": {
+    "provider": "fixture",
+    "model": "fixture-judge-1",
+    "independence_level": "separate_model",
+    "prompt_version": "rf-judge-prompt/1"
+  }
+}

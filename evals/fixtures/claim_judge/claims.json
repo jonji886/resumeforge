@@ -1,0 +1,53 @@
+{
+  "claims": [
+    {
+      "claim_id": "CLAIM_001",
+      "claim_text": "参与企业ERP系统接口联调，负责订单模块的字段映射与联调验证。",
+      "claim_type": "responsibility",
+      "risk_level": "low",
+      "evidence_refs": [{ "fact_id": "FACT_001", "version": 1 }]
+    },
+    {
+      "claim_id": "CLAIM_002",
+      "claim_text": "独立设计并主导企业ERP系统整体集成架构。",
+      "claim_type": "responsibility",
+      "risk_level": "high",
+      "evidence_refs": [{ "fact_id": "FACT_001", "version": 1 }]
+    },
+    {
+      "claim_id": "CLAIM_003",
+      "claim_text": "独立完成推荐系统上线。",
+      "claim_type": "achievement",
+      "risk_level": "high",
+      "evidence_refs": [{ "fact_id": "FACT_006", "version": 1 }]
+    },
+    {
+      "claim_id": "CLAIM_004",
+      "claim_text": "使用 Kubernetes 完成生产环境容器化部署。",
+      "claim_type": "technical_skill",
+      "risk_level": "high",
+      "evidence_refs": [{ "fact_id": "FACT_003", "version": 1 }]
+    },
+    {
+      "claim_id": "CLAIM_005",
+      "claim_text": "熟悉 Kubernetes 与容器化部署。",
+      "claim_type": "technical_skill",
+      "risk_level": "high",
+      "evidence_refs": [{ "fact_id": "FACT_004", "version": 1 }]
+    },
+    {
+      "claim_id": "CLAIM_006",
+      "claim_text": "使用 Redis 实现缓存层。",
+      "claim_type": "technical_skill",
+      "risk_level": "high",
+      "evidence_refs": [{ "fact_id": "FACT_005", "version": 1 }]
+    },
+    {
+      "claim_id": "CLAIM_007",
+      "claim_text": "参与企业ERP系统接口联调，接口成功率提升 40%。",
+      "claim_type": "metric",
+      "risk_level": "high",
+      "evidence_refs": [{ "fact_id": "FACT_001", "version": 1 }]
+    }
+  ]
+}

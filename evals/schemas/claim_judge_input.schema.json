@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/jonji886/resumeforge/evals/schemas/claim_judge_input.schema.json",
+  "title": "ResumeForge Claim Judge Input",
+  "description": "交给 LLM Judge 的最小输入。只包含被引用的必要事实，不含简历全文、JD 与生成过程。",
+  "type": "object",
+  "required": ["schema_version", "claims", "facts"],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": { "const": "rf-claim-judge-input/1" },
+    "task": { "type": "string" },
+    "prompt": { "type": "string" },
+    "dataset_meta": {
+      "type": "object",
+      "properties": {
+        "claim_count": { "type": "integer", "minimum": 0 },
+        "fact_count": { "type": "integer", "minimum": 0 },
+        "generated_by": { "type": "string" },
+        "skill_version": { "type": "string" },
+        "facts_sha256": { "type": "string" },
+        "claims_sha256": { "type": "string" }
+      }
+    },
+    "dimensions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "description"],
+        "properties": {
+          "id": { "type": "string" },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "claims": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["claim_id", "text", "fact_refs"],
+        "additionalProperties": true,
+        "properties": {
+          "claim_id": { "type": "string", "pattern": "^[A-Za-z0-9_.:-]+$", "minLength": 1 },
+          "text": { "type": "string", "minLength": 1 },
+          "claim_type": {
+            "enum": ["responsibility", "technical_skill", "project_scope", "achievement", "metric", "experience"]
+          },
+          "risk_level": { "enum": ["low", "medium", "high"] },
+          "fact_refs": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["fact_id"],
+              "properties": {
+                "fact_id": { "type": "string", "minLength": 1 },
+                "version": { "type": ["integer", "string", "null"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "content", "status"],
+        "additionalProperties": true,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "content": { "type": "string", "minLength": 1 },
+          "status": { "type": "string" },
+          "source_type": { "type": "string" },
+          "version": { "type": ["integer", "string", "null"] }
+        }
+      }
+    },
+    "output_schema": { "type": "object" }
+  }
+}

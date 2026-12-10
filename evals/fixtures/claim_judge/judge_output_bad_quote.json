@@ -1,0 +1,26 @@
+{
+  "schema_version": "rf-claim-judge-output/1",
+  "results": [
+    {
+      "claim_id": "CLAIM_001",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "独立完成整体架构设计",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "证据支持该表述。",
+      "repair_guidance": ""
+    }
+  ],
+  "judge_metadata": {
+    "provider": "fixture",
+    "model": "fixture-judge-1",
+    "independence_level": "separate_model",
+    "prompt_version": "rf-judge-prompt/1"
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "claims": [
+    {
+      "claim_id": "CLAIM_001",
+      "claim_text": "参与企业ERP系统接口联调，负责订单模块的字段映射与联调验证。",
+      "claim_type": "responsibility",
+      "risk_level": "low",
+      "evidence_refs": [
+        {
+          "fact_id": "FACT_001",
+          "version": 1
+        }
+      ]
+    },
+    {
+      "claim_id": "CLAIM_001",
+      "claim_text": "参与企业ERP系统接口联调，负责订单模块的字段映射与联调验证。",
+      "claim_type": "responsibility",
+      "risk_level": "low",
+      "evidence_refs": [
+        {
+          "fact_id": "FACT_001",
+          "version": 1
+        }
+      ]
+    }
+  ]
+}

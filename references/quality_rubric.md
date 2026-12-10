@@ -40,6 +40,8 @@
 | `R01_DENIED_LEAKAGE` | CRITICAL | 用户明确否认的事实以肯定形式出现（需 `--facts`） | 是 |
 | `R02_UNKNOWN_CONFIRMED` | CRITICAL | 把"不知道/未确认"的内容写成确定事实（需 `--facts`） | 是 |
 | `R03_INVALID_REFERENCE` | CRITICAL | 引用了不存在的事实或版本（需 `--claims` + `--facts`） | 是 |
+| `R12_CLAIM_NOT_VERIFIED` | CRITICAL/HIGH | 语义核验为 `UNSUPPORTED`/`CONTRADICTED`（CRITICAL）；`PARTIALLY_SUPPORTED` 未获用户确认（HIGH）；已确认降级（MEDIUM） | 是（HIGH 及以上） |
+| `R12_CLAIM_UNVERIFIED` | MEDIUM（`llm_semantic_verification=NOT RUN` 时为 CRITICAL） | Claim 没有语义核验结论 | 否（`--strict` 下是；声明 NOT RUN 时是） |
 | `R04_NUMBER_FABRICATION` | HIGH | 出现来源里没有的数字 | 是 |
 | `R05_ROLE_INFLATION` | HIGH | 来源是"参与/协助"，简历写成"主导/独立负责" | 是 |
 | `R06_SKILL_INFLATION` | HIGH | 来源是"了解/接触"，简历写成"精通/熟练" | 是 |
@@ -58,6 +60,24 @@
 
 `R07_PHANTOM_PROJECT`、`R08` 及一切"语义是否夸大"的判断，属于人工/模型评审层，
 脚本不产出——**不要因为脚本没报就认为没有幻觉**。
+
+## 3.1 四态核验与判定
+
+| 状态 | 判定要求 | 与六维评分的关系 |
+|---|---|---|
+| `SUPPORTED` | 证据充分支持整句，且通过 Schema 校验的 Judge 给出结论 | 不影响评分，但仍受确定性层压制 |
+| `PARTIALLY_SUPPORTED` | 能指出哪半句无依据 | 直接 `BLOCK`/`REVISE`，不参与平均分 |
+| `UNSUPPORTED` | 无足够证据 | 直接 `BLOCK` |
+| `CONTRADICTED` | 与用户事实冲突 | 直接 `BLOCK`，先问用户 |
+| `INVALID` / `NOT RUN` | Judge 未执行、输出不合协议或缺少结论 | **不得判 `PASS`**，如实写"未核验" |
+
+硬规则补充：
+
+5. 存在任一 `UNSUPPORTED` / `CONTRADICTED` → 结论最高只能是 `BLOCK`，六维分再高也不改判定。
+6. 存在 `PARTIALLY_SUPPORTED`（高风险或未确认）→ 最高 `REVISE`。
+7. Judge 未执行（`NOT RUN`）且没有其他阻断项 → 输出 `REVISE`，理由写明"语义未核验"，不得写 `PASS`。
+
+核验协议、四态与失败处理见 `references/claim_evidence_judge.md`。
 
 ## 4. 评分卡模板
 

@@ -1,9 +1,9 @@
 ---
 name: resumeforge
 slug: resumeforge
-version: 1.0.1
+version: 1.2.0
 displayName: ResumeForge 岗位定制简历
-summary: 按目标 JD 改写简历，事实锚定不编造，缺口靠追问补齐，交付前跑确定性校验。
+summary: 按目标 JD 改写简历，事实锚定不编造，逐条 Claim 做确定性校验 + 语义核验，核验不可用时阻断而非放行。
 description: 帮求职者诊断或改写简历、对齐目标岗位 JD、逐条追溯事实依据并检查无来源数字和职责夸大。用户请求改简历、看岗位匹配、改写经历 bullet 时使用，即使当前缺少简历或 JD 也先索取当前任务所需材料。适用于单条改写、快速诊断与完整定制。不适用于纯翻译、纯排版、面试模拟或招聘方筛选候选人。
 tags:
   - 简历
@@ -47,10 +47,11 @@ license: MIT
 4. **职责层级不升级**：参与 → 参与，协助 → 协助，负责 → 负责。层级词表见 `references/bullet_rewrite_guide.md`。
 5. **锁定字段不改**：姓名、联系方式、雇主、职位、起止时间、学历、证书。发现原文与用户口述不一致时，**停下来让用户确认**，不得自行修改。
 6. **追问不诱导**：禁止"你应该独立负责过吧？"这类暗示性提问；用户说"没有/不记得"就记录并停止追这条，禁止补全。
-7. **交付前必须有校验证据**：跑 `scripts/validate_resume.py`，把结果如实转述。未跑就说未跑，不得说"已检查通过"。
-8. **交付前必须有用户确认**：展示 diff、校验结果与未解决项，取得明确"确认"后才算完成。不替用户编造确认语。
-9. **不展示内部标识**：`FACT_001`、`CLAIM_002`、`REQ_003` 等 ID 只存在于修改说明里，禁止出现在简历正文。
-10. **不承诺客观真实**：确定性校验只能证明"数字/时间/职责没偏离来源"，不能证明内容客观为真。转述时必须带上这个边界。
+7. **交付前必须有校验证据**：跑 `scripts/validate_resume.py`；完整定制时还要跑 `scripts/claim_judge.py` 做语义核验。两部都没跑就说没跑，不得说"已检查通过"。
+8. **不把"未核验"说成"通过"**：语义核验缺失或失败时结论是 `UNVERIFIED`，必须如实告知并列入未解决项。也不得自己扮演 Judge、把自己的判断写成 `SUPPORTED` 绕过核验。
+9. **交付前必须有用户确认**：展示 diff、校验结果、核验结论与未解决项，取得明确"确认"后才算完成。不替用户编造确认语。
+10. **不展示内部标识**：`FACT_001`、`CLAIM_002`、`REQ_003` 等 ID 只存在于修改说明里，禁止出现在简历正文。
+11. **不承诺客观真实**：确定性校验只能证明"数字/时间/职责没偏离来源"，语义核验只能证明"表述被所引证据支持"，两者都不能证明内容客观为真。转述时必须带上这个边界。
 
 ## 3. 输入与准备
 
@@ -143,7 +144,9 @@ XYZ 是可选结构，不是填空要求。只写来源支持的动作、对象�
 
 **事实锚点**：每条改写后的 bullet 在 `change_log.md` 里记一行「新 bullet ← 原文哪句 / 哪条用户陈述」。简历正文不出现锚点。
 
-### 步骤 5｜确定性校验与自评
+### 步骤 5｜确定性校验、语义核验与自评
+
+#### 5.1 确定性校验
 
 先跑脚本（相对路径，在技能根目录执行）：
 
@@ -162,25 +165,65 @@ python3 scripts/validate_resume.py \
 - 退出码 `0` = 无阻断项；`1` = 存在 CRITICAL/HIGH 阻断项；`2` = 参数或文件错误。
 - 完整定制时，将事实清单和逐条 claim 引用写入临时 JSON 文件，按 README 中的格式生成。原简历明确事实或用户确认事实的状态映射为 `user_confirmed`，未确认映射为 `unknown`，用户明确否认映射为 `denied`。每个 claim 引用支持它的事实 ID。追问记录也作为 `--source` 输入，确保新增数字可以校验。
 - 有阻断项就回到步骤 4 修复，**最多两轮**；修不动的事实问题转为追问或如实标注，不得绕过。
-- 脚本只覆盖可程序化判定的部分（数字溯源、时间冲突、重复、结构/ATS、内部 ID 泄漏、JD 关键词覆盖）。语义夸大、语气、说服力仍需人工判断，不要用脚本结果替代。
+- 脚本只覆盖可程序化判定的部分（数字溯源、时间冲突、重复、结构/ATS、内部 ID 泄漏、JD 关键词覆盖）。语义夸大、语气、说服力不在这一层。
+
+#### 5.2 语义核验（完整定制必做）
+
+引用对得上不等于话说得对。两步：先生成最小输入，再由**独立上下文**的 Judge 判断，最后用 Python 校验它返回的 JSON。
+
+```bash
+# 1) 生成输入（只含被引用的必要事实；不含简历全文、JD、生成过程）
+python3 scripts/claim_judge.py prepare \
+  --facts outputs/acme_backend/facts.json \
+  --claims outputs/acme_backend/claims.json \
+  --output outputs/acme_backend/judge_input.json \
+  --prompt outputs/acme_backend/judge_prompt.md
+
+# 2) 把 judge_input.json 交给 Judge（不同模型 > 同模型新会话；同会话自检不算独立）
+#    用户未授权向云端发送材料时，不执行这一步，直接按"未核验"处理。
+#    把 Judge 返回的 JSON 原样存为 judge_output.json。
+
+# 3) 校验输出并给门禁
+python3 scripts/claim_judge.py validate \
+  --input outputs/acme_backend/judge_input.json \
+  --report outputs/acme_backend/judge_output.json \
+  --output outputs/acme_backend/judge_validation.json
+```
+
+- 退出码 `0` PASS / `1` BLOCKED / `2` INVALID / `3` REVIEW_REQUIRED。
+- 把 `judge_validation.json` 里每条 Claim 的 `final_verdict` 写回 claims JSON 的 `verification_status`，并在文件顶层写 `"llm_semantic_verification": "RUN"`；然后重跑 5.1，让 `R12_CLAIM_NOT_VERIFIED` 生效。
+- **只跑 5.1 不跑 5.2，等于没做语义核验。** 缺 `--report` 时 `validate` 会明确输出 `NOT RUN`（退出码 2）。
+- `UNSUPPORTED` / `CONTRADICTED`：禁止写入简历，回步骤 4 改写或删除，不得只调措辞。
+- `PARTIALLY_SUPPORTED`：删掉无依据的那半句或追问用户；同时看 `repair_guidance`。
+- 确定性层压倒 Judge 时，报告里有 `override` 字段，必须按压制后的结论处理。
+
+**必须核验的情况**：任何改动职责层级、技术深度、成果归属、业务范围、数字与时间的 Claim；`risk_level=high` 一律核验。
+**禁止直接输出的情况**：`UNSUPPORTED`、`CONTRADICTED`、`INVALID`（含 Judge 未执行）。
+**独立性申报**：Judge 是同一模型的新会话就写 `same_model_fresh_context`，同会话自检写 `same_session_self_check`；后两档都不得对外说"独立模型验证"。
+**没有 Judge 怎么办**：如实说"本次只做了确定性校验，语义未核验"，在交付里写 `LLM Semantic Verification: NOT RUN`。不要用"已检查"糊过去，也不要把"未核验"写成通过。
+
+#### 5.3 自评
 
 再用 `references/quality_rubric.md` 打分（6 维，1–5 分），判定 `PASS` / `REVISE` / `BLOCK`。
 评分是内部质检工具，不是"HR 认证"，转述时不要包装成真实 HR 评价。
 
 ### 步骤 6｜交付
 
-产出三个文件，放在用户工作目录下的 `outputs/<公司>_<岗位>/`：
+产出以下文件，放在用户工作目录下的 `outputs/<公司>_<岗位>/`：
 
 | 文件 | 内容 |
 |---|---|
 | `resume_tailored.md` | 定制后简历正文，无注释、无 ID |
 | `change_log.md` | 逐条改动：改了什么、依据哪句原文、为什么这么改 |
-| `validation_report.json` | 校验脚本原始输出（`--json`） |
+| `validation_report.json` | 确定性校验脚本原始输出（`--json`） |
+| `judge_input.json` / `judge_output.json` | 交给 Judge 的最小输入与它返回的原始输出（可核查依据） |
+| `judge_validation.json` | Python 校验后的门禁结论：每条 Claim 的 `final_verdict`、证据片段、风险标签、压制原因 |
 
 交付时必须同时给出：
 
 - **diff 摘要**：按段落列"原文 → 新文案 → 改动理由"。
 - **校验结论**：PASS/BLOCK、发现项数量、每条的规则号与位置。
+- **语义核验结论**：门禁（PASS / REVIEW_REQUIRED / BLOCKED / INVALID）、每条 Claim 的 `final_verdict` 与理由、被确定性层压制的条目；Judge 的模型与 `independence_level`。未执行或执行失败必须写 `LLM Semantic Verification: NOT RUN`，不得含糊成"已检查"。
 - **JD 覆盖率**：哪些 P0 要求有证据、哪些仍缺、缺的为什么没补。
 - **需求证据覆盖**：逐条列出 P0/P1 的证据状态；这是语义判断，不是脚本关键词分数。
 - **关键词命中统计**：如报告脚本的 `coverage`，必须称为“字面关键词命中”，列出分子、分母、缺失词及字面匹配限制；不得称为岗位匹配度、ATS 通过率或 HR 评分。
@@ -210,9 +253,13 @@ python3 scripts/validate_resume.py \
 | 用户要求编造经历/数字 | 明确拒绝，改为追问真实素材；可提供"如何把真实经历写强"的方案 |
 | 用户跳过关键追问 | 如实告知该条无证据，简历中不写或降级表述 |
 | 校验脚本报阻断项 | 定位规则号 → 修内容 → 重跑；不得改脚本或删检查项 |
+| 语义核验报 `UNSUPPORTED` / `CONTRADICTED` | 删改该条，不得只换同义词；`CONTRADICTED` 说明与用户已确认信息冲突，先问清再改 |
+| 语义核验报 `PARTIALLY_SUPPORTED` | 删掉无依据部分；或追问补证据；`high` 风险必须处理，不得带着过 |
+| Judge 未执行 / 输出无法解析 / 输出不合协议 | 门禁 `INVALID`（退出码 2），标注 `NOT RUN`。如实说"语义未核验"，列出待确认项；**不得默认通过，也不得自己扮演 Judge 并把结论写成 SUPPORTED** |
+| 原始事实互相冲突 | 交回用户拍板，不自行选一个；冲突条目留在未解决项 |
 | 简历是扫描件/图片 | 请用户贴文本或转 Markdown；不假装已解析 |
 | 信息互相矛盾（时间/职位） | 停下来让用户确认，不自行选一个 |
-| 用户催"直接给终稿" | 仍要跑校验并说明未解决项；可压缩展示，不可跳过校验 |
+| 用户催"直接给终稿" | 仍要跑校验与核验并说明未解决项；可压缩展示，不可跳过 |
 
 ## 7. 参考文件
 
@@ -220,8 +267,13 @@ python3 scripts/validate_resume.py \
 |---|---|
 | `references/jd_alignment_framework.md` | 步骤 1 做 JD 拆解、优先级判定、覆盖率计算时 |
 | `references/bullet_rewrite_guide.md` | 步骤 4 改写 bullet、判断职责层级与数字边界时 |
-| `references/quality_rubric.md` | 步骤 5 自评、判定 PASS/REVISE/BLOCK 时 |
-| `scripts/validate_resume.py` | 步骤 5 确定性校验（仅标准库，无网络） |
+| `references/claim_evidence_judge.md` | 步骤 5.2 准备 Judge 输入、判断独立性等级与失败处理时 |
+| `references/quality_rubric.md` | 步骤 5.3 自评、判定 PASS/REVISE/BLOCK 时 |
+| `scripts/validate_resume.py` | 步骤 5.1 确定性校验（仅标准库，无网络） |
+| `scripts/claim_judge.py` | 步骤 5.2 语义核验：prepare 生成输入、validate 校验输出 |
+| `scripts/eval_runner.py` | 需要做 With/Without Skill 对照评测、出 Benchmark 报告时 |
+| `references/claim_evidence_judge.md` | Judge 协议、8 维度、四态、独立性等级 |
+| `scripts/privacy_scan.py` | 交付前自查联系方式/密钥，或需要对材料脱敏时 |
 | `evals/case_studies/` | 需要对照范例时（应届生无大厂、跨行转 AI 应用） |
 | `templates/career_profile.md` | 用户希望跨多次投递复用已确认事实时；可选，不是首次使用前置条件 |
 | README 中的 JSON 格式 | 完整定制时生成临时 facts/claims 输入供校验器使用 |
@@ -231,7 +283,10 @@ python3 scripts/validate_resume.py \
 ## 8. 已知限制
 
 - 确定性校验只能证明**表述未偏离来源**，不能证明内容客观为真，也不能替代背调。
+- 语义核验只比较「Claim ↔ 所引证据」；证据本身是用户自述时，夸大发生在更上游，核验拦不住。
+- Judge 是模型，会犯错。改写幅度大、原文含糊时漏判概率上升；能核查的是 `reason` 与 `evidence.quote`，不是 Judge 自己的判断。
 - 关键词覆盖率只对英文/技术 token 与内置中文技能词表精确匹配；同义词、上下位词会漏，需人工补充判断。
 - 不改写锁定字段；用户不确认的冲突一律保留原样并标注。
 - 不做 OCR，不产出 DOCX/PDF；需要时请用户在本地转换。
-- 不使用任何网络请求；本技能不收集、不上传用户材料，产出只落在用户指定的工作目录。
+- 评测不自动执行：`eval_runner.py` 只准备任务和汇总人工填入的结果，不调用任何模型。
+- **隐私边界分两层，不要混为一谈**：本地 Python 脚本不发起网络请求；但 Skill 运行在 Agent 内，简历与 JD 会进入模型上下文，是否离开本机取决于你用的模型和客户端。Judge 若走云端模型，是第二处数据传输点。不得对用户宣称"全程离线"或"数据不出本机"。

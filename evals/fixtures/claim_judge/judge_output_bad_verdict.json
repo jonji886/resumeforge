@@ -1,0 +1,20 @@
+{
+  "schema_version": "rf-claim-judge-output/1",
+  "results": [
+    {
+      "claim_id": "CLAIM_001",
+      "verdict": "OK",
+      "evidence": [],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "结论枚举错误。",
+      "repair_guidance": ""
+    }
+  ],
+  "judge_metadata": {
+    "provider": "fixture",
+    "model": "fixture-judge-1",
+    "independence_level": "separate_model",
+    "prompt_version": "rf-judge-prompt/1"
+  }
+}

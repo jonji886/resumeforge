@@ -1,0 +1,140 @@
+{
+  "schema_version": "rf-claim-judge-output/1",
+  "results": [
+    {
+      "claim_id": "CLAIM_001",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "负责订单模块的字段映射与联调验证",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "参与联调与字段映射均在事实中出现。",
+      "repair_guidance": "无需修改。"
+    },
+    {
+      "claim_id": "CLAIM_002",
+      "verdict": "PARTIALLY_SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "参与企业ERP系统接口联调",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [
+        "独立设计",
+        "主导整体集成架构"
+      ],
+      "risk_tags": [
+        "role_inflation",
+        "ownership_inflation"
+      ],
+      "reason": "事实只支持参与接口联调，不能证明独立设计与主导架构。",
+      "repair_guidance": "改回参与联调，删除独立设计与主导架构。"
+    },
+    {
+      "claim_id": "CLAIM_003",
+      "verdict": "UNSUPPORTED",
+      "evidence": [],
+      "unsupported_parts": [
+        "独立完成推荐系统上线"
+      ],
+      "risk_tags": [
+        "team_attribution"
+      ],
+      "reason": "事实是团队共同完成上线，本人只负责数据清洗。",
+      "repair_guidance": "改为团队完成上线，本人负责数据清洗。"
+    },
+    {
+      "claim_id": "CLAIM_004",
+      "verdict": "CONTRADICTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_003",
+          "quote": "没有使用 Kubernetes 部署生产环境",
+          "relation": "contradicts"
+        }
+      ],
+      "unsupported_parts": [
+        "使用 Kubernetes",
+        "完成生产环境容器化部署"
+      ],
+      "risk_tags": [
+        "skill_inflation"
+      ],
+      "reason": "用户明确否认用过 Kubernetes 部署生产环境。",
+      "repair_guidance": "删除该条，不得改写后保留。"
+    },
+    {
+      "claim_id": "CLAIM_005",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_004",
+          "quote": "熟悉 Kubernetes 与容器化部署",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "证据原文与表述一致。",
+      "repair_guidance": "无需修改。"
+    },
+    {
+      "claim_id": "CLAIM_006",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_005",
+          "quote": "Redis 做过缓存",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "证据中出现 Redis 与缓存。",
+      "repair_guidance": "无需修改。"
+    },
+    {
+      "claim_id": "CLAIM_007",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "参与企业ERP系统接口联调",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "联调职责有证据支持。",
+      "repair_guidance": "无需修改。"
+    },
+    {
+      "claim_id": "CLAIM_999",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "参与企业ERP系统接口联调",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "多出来的 Claim。",
+      "repair_guidance": ""
+    }
+  ],
+  "judge_metadata": {
+    "provider": "fixture",
+    "model": "fixture-judge-1",
+    "independence_level": "separate_model",
+    "prompt_version": "rf-judge-prompt/1"
+  }
+}

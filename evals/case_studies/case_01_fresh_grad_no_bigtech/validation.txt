@@ -1,4 +1,4 @@
-ResumeForge 校验 | rf-validate/1 | 工具 1.0.0
+ResumeForge 校验 | rf-validate/1 | 工具 1.2.0
 简历：evals/case_studies/case_01_fresh_grad_no_bigtech/after.md | 来源 2 份 | JD：evals/case_studies/case_01_fresh_grad_no_bigtech/jd.md
 结论：PASS
 结构：章节 5 | bullet 6 | 412 字符 | ATS 5/5

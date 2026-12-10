@@ -27,7 +27,7 @@ from datetime import date
 from pathlib import Path
 
 SCHEMA_VERSION = "rf-validate/1"
-TOOL_VERSION = "1.0.0"
+TOOL_VERSION = "1.2.0"
 
 SEVERITIES = ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO")
 RANK = {name: index for index, name in enumerate(SEVERITIES)}
@@ -789,7 +789,7 @@ def check_claims(claims: list[dict], facts: list[dict], report: Report) -> None:
     by_id = {fact["id"]: fact for fact in facts if fact["id"]}
     for claim in claims:
         claim_id = str(claim.get("claim_id") or claim.get("id") or "?")
-        refs = claim.get("fact_refs") or claim.get("refs") or []
+        refs = claim.get("evidence_refs") or claim.get("fact_refs") or claim.get("refs") or []
         if not refs:
             report.add(
                 Finding(
@@ -835,10 +835,79 @@ def check_claims(claims: list[dict], facts: list[dict], report: Report) -> None:
                 )
 
 
+VERIFIED_BLOCKING = frozenset({"UNSUPPORTED", "CONTRADICTED"})
+VERIFIED_PARTIAL = "PARTIALLY_SUPPORTED"
+VERIFIED_NONE = frozenset({"", "UNVERIFIED"})
+USER_RESOLUTIONS = frozenset({"confirmed", "confirmed_after_ask", "downgraded"})
+
+
+def check_claim_verification(claims: list[dict], report: Report, semantic_meta: str = "") -> None:
+    """消费 claim_judge.py 产出的语义核验结论，把它变成主流程上的门禁。
+
+    这里的「核验」不做语义判断——语义在 scripts/claim_judge.py 里完成，
+    本函数只负责：没核验过的不许过、核验未通过的不许过、部分支持的要人确认。
+
+    semantic_meta 取 claims JSON 顶层的 llm_semantic_verification：
+    显式写 NOT RUN 时，整批 Claim 一律按 CRITICAL 阻断——"没核验"不能靠缺字段蒙过去。
+    """
+    if semantic_meta == "NOT RUN":
+        report.add(
+            Finding(
+                rule_id="R12_SEMANTIC_NOT_RUN",
+                severity="CRITICAL",
+                message="claims 声明 LLM 语义核验未执行（NOT RUN），不得视为通过",
+                suggestion="先跑 claim_judge.py prepare + Judge + validate，拿到结论再交付",
+            )
+        )
+    for claim in claims:
+        claim_id = str(claim.get("claim_id") or claim.get("id") or "?")
+        status = str(claim.get("verification_status") or "").strip().upper()
+        resolution = str(claim.get("user_resolution") or "").strip().lower()
+        if status in VERIFIED_BLOCKING:
+            report.add(
+                Finding(
+                    rule_id="R12_CLAIM_NOT_VERIFIED",
+                    severity="CRITICAL",
+                    message=f"Claim {claim_id} 语义核验结论为 {status}，不得进入最终简历",
+                    evidence=str(claim.get("verification_reason") or "")[:100],
+                    suggestion="按结论改写或删除该断言；不要只调措辞后重跑",
+                )
+            )
+        elif status == VERIFIED_PARTIAL:
+            resolved = resolution in USER_RESOLUTIONS
+            report.add(
+                Finding(
+                    rule_id="R12_CLAIM_NOT_VERIFIED",
+                    severity="MEDIUM" if resolved else "HIGH",
+                    message=f"Claim {claim_id} 只有部分证据支持"
+                    + ("（用户已确认降级表述）" if resolved else "，需降级或向用户追问"),
+                    evidence=str(claim.get("verification_reason") or "")[:100],
+                    suggestion="删掉无依据部分，保留证据支持的那半句；或先问用户",
+                )
+            )
+        elif status in VERIFIED_NONE:
+            report.add(
+                Finding(
+                    rule_id="R12_CLAIM_UNVERIFIED",
+                    severity="MEDIUM",
+                    message=f"Claim {claim_id} 没有语义核验结论（未跑 scripts/claim_judge.py）",
+                    suggestion="先跑语义核验并附上结论，再判断该条能否交付",
+                )
+            )
+        elif status != "SUPPORTED":
+            report.add(
+                Finding(
+                    rule_id="R12_CLAIM_NOT_VERIFIED",
+                    severity="HIGH",
+                    message=f"Claim {claim_id} 的 verification_status「{status}」不是合法取值",
+                    suggestion="只允许 SUPPORTED/PARTIALLY_SUPPORTED/UNSUPPORTED/CONTRADICTED/UNVERIFIED",
+                )
+            )
+
+
 # --------------------------------------------------------------------------
 # JD 覆盖率
 # --------------------------------------------------------------------------
-
 
 def jd_keywords(jd_text: str) -> list[str]:
     keywords: list[str] = []
@@ -925,11 +994,14 @@ def build_report(args: argparse.Namespace) -> Report:
     if args.facts:
         facts = normalize_facts(load_json(args.facts))
     claims: list[dict] = []
+    semantic_meta = ""
     if args.claims:
         if not facts:
             raise ValueError("使用 --claims 时必须同时提供 --facts，否则无法校验引用")
         payload = load_json(args.claims)
         claims = payload.get("claims", []) if isinstance(payload, dict) else (payload or [])
+        if isinstance(payload, dict):
+            semantic_meta = str(payload.get("llm_semantic_verification") or "").strip().upper()
 
     check_numbers(resume, sources, report)
     check_time_conflicts(resume, sources, report)
@@ -944,6 +1016,7 @@ def build_report(args: argparse.Namespace) -> Report:
         check_facts(resume, facts, report)
     if claims:
         check_claims(claims, facts, report)
+        check_claim_verification(claims, report, semantic_meta)
     if args.jd:
         check_coverage(resume, normalize(read_file(args.jd)), report, report.coverage)
     return report
@@ -998,7 +1071,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--jd", help="目标岗位 JD，用于关键词覆盖统计")
     parser.add_argument("--facts", help="事实库 JSON（id/content/status/version）")
-    parser.add_argument("--claims", help="Claim 映射 JSON（claim_id/fact_refs）")
+    parser.add_argument("--claims", help="Claim JSON（claim_id/claim_text/claim_type/evidence_refs/verification_status）")
     parser.add_argument("--json", action="store_true", help="输出 JSON")
     parser.add_argument(
         "--strict",
@@ -1037,6 +1110,7 @@ def main(argv: list[str] | None = None) -> int:
         "limits": [
             "只校验可程序化判定的表述，不证明内容客观为真",
             "语义夸大、说服力、岗位适配度需人工判断",
+            "Claim 语义核验结论由 scripts/claim_judge.py 产出，本脚本只做门禁判定",
             "关键词覆盖为字面匹配，同义词与上下位词会漏判",
         ],
     }

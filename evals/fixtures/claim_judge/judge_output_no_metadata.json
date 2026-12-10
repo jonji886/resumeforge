@@ -1,0 +1,20 @@
+{
+  "schema_version": "rf-claim-judge-output/1",
+  "results": [
+    {
+      "claim_id": "CLAIM_001",
+      "verdict": "SUPPORTED",
+      "evidence": [
+        {
+          "fact_id": "FACT_001",
+          "quote": "参与企业ERP系统接口联调",
+          "relation": "supports"
+        }
+      ],
+      "unsupported_parts": [],
+      "risk_tags": [],
+      "reason": "证据支持。",
+      "repair_guidance": ""
+    }
+  ]
+}

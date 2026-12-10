@@ -8,6 +8,20 @@ outputs/
 *.db-wal
 *.db-shm
 
+# 一次性事实库/追问输入（通常含真实姓名与联系方式）
+facts.json
+claims.json
+# 但合成测试夹具必须入库，否则 clone 后跑不了测试
+!evals/fixtures/**
+*.local.json
+*.local.md
+
+# 运行日志与核验流水（只应包含元数据，仍不入库）
+logs/
+runs/
+*.log
+*.jsonl
+
 # Python 运行产物
 __pycache__/
 *.py[cod]

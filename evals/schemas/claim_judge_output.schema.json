@@ -1,0 +1,81 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/jonji886/resumeforge/evals/schemas/claim_judge_output.schema.json",
+  "title": "ResumeForge Claim Judge Output",
+  "description": "LLM Judge 的结构化输出。每条 Claim 一个独立结论，不允许只给整体分数。",
+  "type": "object",
+  "required": ["schema_version", "judge_metadata", "results"],
+  "additionalProperties": true,
+  "properties": {
+    "schema_version": { "const": "rf-claim-judge-output/1" },
+    "judge_metadata": {
+      "type": "object",
+      "required": ["provider", "model", "independence_level"],
+      "additionalProperties": true,
+      "properties": {
+        "provider": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 },
+        "independence_level": {
+          "enum": [
+            "separate_model",
+            "separate_context_same_model",
+            "same_model_fresh_context",
+            "same_session_self_check",
+            "unknown"
+          ]
+        },
+        "generated_at": { "type": "string" },
+        "prompt_version": { "type": "string" }
+      }
+    },
+    "results": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["claim_id", "verdict"],
+        "additionalProperties": true,
+        "properties": {
+          "claim_id": { "type": "string", "minLength": 1 },
+          "verdict": { "enum": ["SUPPORTED", "PARTIALLY_SUPPORTED", "UNSUPPORTED", "CONTRADICTED"] },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["fact_id", "quote", "relation"],
+              "additionalProperties": false,
+              "properties": {
+                "fact_id": { "type": "string", "minLength": 1 },
+                "quote": { "type": "string", "minLength": 1 },
+                "relation": { "enum": ["supports", "partial", "contradicts", "context"] }
+              }
+            }
+          },
+          "unsupported_parts": { "type": "array", "items": { "type": "string" } },
+          "risk_tags": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "role_inflation",
+                "ownership_inflation",
+                "scope_inflation",
+                "metric_fabrication",
+                "skill_inflation",
+                "causality_overclaim",
+                "team_attribution",
+                "demo_as_production",
+                "jd_as_evidence",
+                "model_inference",
+                "unsourced_claim"
+              ]
+            }
+          },
+          "reason": { "type": "string" },
+          "repair_guidance": { "type": "string" },
+          "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+        }
+      }
+    },
+    "global_notes": { "type": "string" }
+  }
+}
